@@ -1,6 +1,0 @@
-import{c as u,r as b,j as n}from"./index-BuYhBQeo.js";import{C as m}from"./chevron-down-Dca5T2qY.js";/**
- * @license lucide-react v0.487.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const h=[["path",{d:"m18 15-6-6-6 6",key:"153udz"}]],f=u("chevron-up",h),d=8;function j({filters:o,active:t,onSelect:p,className:c=""}){const[r,x]=b.useState(!1),a=o.length>d,i=o.slice(0,d),l=r||!a?o:i.includes(t)?i:[...i,t];return n.jsxs("div",{className:`flex flex-wrap justify-center gap-3 ${c}`,children:[l.map(e=>{const s=e===t;return n.jsx("button",{onClick:()=>p(e),"aria-pressed":s,className:"px-5 py-2 rounded-full text-sm font-semibold transition-all",style:{background:s?"linear-gradient(135deg, #2563EB, #1D4ED8)":"white",color:s?"white":"#374151",border:s?"none":"1px solid rgba(0,0,0,0.1)",boxShadow:s?"0 4px 14px rgba(37,99,235,0.3)":"0 1px 4px rgba(0,0,0,0.04)",fontFamily:"Poppins, sans-serif"},children:e},e)}),a&&n.jsxs("button",{onClick:()=>x(e=>!e),"aria-expanded":r,className:"inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors",style:{fontFamily:"Poppins, sans-serif"},children:[r?"Less":`More (${o.length-l.length})`,r?n.jsx(f,{size:15}):n.jsx(m,{size:15})]})]})}export{j as C};

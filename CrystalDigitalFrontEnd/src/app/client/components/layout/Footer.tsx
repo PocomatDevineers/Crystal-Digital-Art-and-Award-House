@@ -6,6 +6,7 @@ import { Facebook, Instagram, Loader2, MapPin, MessageCircle, Send } from "lucid
 import { useSiteData } from "./siteDataProvider";
 import { whatsappLink } from "../../data/siteDefaults";
 import { PublicApiError, publicApi } from "../../utils/api";
+import { useToast } from "../../../components/ui/toast";
 
 
 // "idle" | "invalid" is what the visitor typed; "network" is us not being
@@ -18,6 +19,7 @@ type SubState = "idle" | "sending" | "sent" | "already" | "invalid" | "network";
 // subscribe form (posts to /api/subscribers).
 export function Footer() {
   const { settings } = useSiteData();
+  const toast = useToast();
   const [email, setEmail] = useState("");
   const [subState, setSubState] = useState<SubState>("idle");
 
@@ -30,6 +32,7 @@ export function Footer() {
     // unstyled browser message in whatever wording their browser prefers.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setSubState("invalid");
+      toast.error("Please enter a valid email address.");
       return;
     }
 
@@ -40,11 +43,21 @@ export function Footer() {
 
       setSubState(result.alreadySubscribed ? "already" : "sent");
       setEmail("");
+      if (result.alreadySubscribed) {
+        toast.info("You're already subscribed. We'll only email when something new is added.");
+      } else {
+        toast.success("Almost done — check your inbox and click the link we just sent.");
+      }
     } catch (error) {
       // A 400 here is the server's own field message, which is the accurate one
       // to show. Status 0 is the "never reached the server" sentinel.
-      setSubState(
-        error instanceof PublicApiError && error.status === 0 ? "network" : "invalid"
+      const offline =
+        error instanceof PublicApiError && error.status === 0;
+      setSubState(offline ? "network" : "invalid");
+      toast.error(
+        offline
+          ? "We couldn't reach the server. Please try again in a moment."
+          : "Please enter a valid email address."
       );
     }
   }

@@ -35,6 +35,13 @@ const AdminSchema = new mongoose.Schema(
       maxlength: [72, "Password cannot exceed 72 characters"],
       select: false,
     },
+
+    // Bumped whenever the password changes; tokens carrying an older version
+    // stop verifying, so a reset also revokes every outstanding refresh token.
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
   },
   { timestamps: true }
 );
@@ -46,6 +53,7 @@ AdminSchema.set("toJSON", {
   virtuals: true,
   transform: (_doc, ret) => {
     delete ret.password;
+    delete ret.tokenVersion;
     delete ret.__v;
     return ret;
   },
@@ -78,20 +86,45 @@ AdminSchema.methods.comparePassword = async function (password) {
 };
 
 
-// Payload is { id, email, role }: authMiddleware looks decoded.id up in the
-// admins collection, which is why a subscriber link token (email + purpose)
-// fails every protected route even when signed with the same secret.
-AdminSchema.methods.generateToken = function () {
+// Short-lived access token, payload { id, email, role, tv } (tv = tokenVersion).
+// authMiddleware looks decoded.id up in the admins collection, which is why a
+// subscriber link token (email + purpose) fails every protected route even when
+// signed with the same secret.
+AdminSchema.methods.generateAccessToken = function () {
   return jwt.sign(
     {
       id: this._id,
       email: this.email,
       role: this.role,
+      tv: this.tokenVersion ?? 0,
     },
     process.env.ACCESS_TOKEN_SECRET,
     {
-      expiresIn:process.env.ACCESS_TOKEN_EXPIRE,
+      expiresIn: process.env.ACCESS_TOKEN_EXPIRE || "15m",
     }
+  );
+};
+
+// Long-lived refresh token, signed with a separate secret and carrying only the
+// id + tokenVersion. It is exchanged for a new pair at POST /admin/refresh.
+AdminSchema.methods.generateRefreshToken = function () {
+  // Lifetime comes straight from .env; fail loudly instead of minting a token
+  // with no expiry when it is missing.
+  const expiresIn = process.env.REFRESH_TOKEN_EXPIRE?.trim();
+
+  if (!expiresIn) {
+    throw new Error(
+      "REFRESH_TOKEN_EXPIRE is not set. Add it to .env (e.g. REFRESH_TOKEN_EXPIRE=7d)."
+    );
+  }
+
+  return jwt.sign(
+    {
+      id: this._id,
+      tv: this.tokenVersion ?? 0,
+    },
+    process.env.REFRESH_TOKEN_SECRET,
+    { expiresIn }
   );
 };
 

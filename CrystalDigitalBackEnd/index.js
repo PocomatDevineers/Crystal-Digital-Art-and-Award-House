@@ -15,7 +15,20 @@ import { swaggerSpec } from "./src/swagger/config.js";
 const app = express();
 dotenv.config();
 
-app.use(cors());
+// Credentials (httpOnly cookies) require an explicit origin — a wildcard "*"
+// is rejected by browsers. Set CLIENT_ORIGIN (comma-separated) in production;
+// when unset we reflect the request origin so local dev keeps working.
+const allowedOrigins = (process.env.CLIENT_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins.length ? allowedOrigins : true,
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 // Serve raw OpenAPI JSON spec at /api-docs/swagger.json

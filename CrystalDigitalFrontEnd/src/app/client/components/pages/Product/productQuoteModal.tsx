@@ -6,6 +6,7 @@ import { PublicApiError, publicApi } from "../../../utils/api";
 import { catLabel } from "../../../utils/categories";
 import { priceLabel } from "../../../utils/price";
 import { useSiteData } from "../../layout/siteDataProvider";
+import { useToast } from "../../../../components/ui/toast";
 
 // Overlay asking for a quote on one product: standard details, the product's
 // customization fields, optional artwork upload, and a POST to /api/quotes.
@@ -29,6 +30,7 @@ export function QuoteModal({
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
+  const toast = useToast();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [file, setFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState("");
@@ -151,12 +153,14 @@ export function QuoteModal({
       if (error instanceof PublicApiError) {
         setFieldErrors(error.fields);
         setSendError(error.message);
+        toast.error(error.message);
         return;
       }
 
       setSendError(
         "Failed to send — please try again or contact us directly on WhatsApp."
       );
+      toast.error("Failed to send your request. Please try again.");
     } finally {
       setSending(false);
     }

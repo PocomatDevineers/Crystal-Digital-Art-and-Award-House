@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, Download, Inbox, Mail, RefreshCw, Trash2, Users } from "lucide-react";
+import { AlertCircle, Download, Inbox, Loader2, Mail, RefreshCw, Send, Trash2, Users } from "lucide-react";
 import { ConfirmModal } from "../components/ui/confirmModal";
 import { formatWhen } from "../utils/formatWhen";
 import { downloadCsv } from "../utils/csv";
@@ -19,9 +19,11 @@ const FILTERS: ("all" | Status)[] = ["all", "active", "pending", "unsubscribed"]
 // Subscribers: status-filtered list, CSV export and delete — no create/edit,
 // matching the GET + DELETE-only admin API.
 export function AdminSubscribers() {
-  const { subscribers, activeSubscriberCount, deleteSubscriber, refreshSubscribers, error, clearError } = useAdmin();
+  const { subscribers, activeSubscriberCount, deleteSubscriber, refreshSubscribers, sendNewsletter, error, clearError } = useAdmin();
   const [filter, setFilter] = useState<"all" | Status>("all");
   const [deleting, setDeleting] = useState<Subscriber | null>(null);
+  const [confirmNewsletter, setConfirmNewsletter] = useState(false);
+  const [sendingNewsletter, setSendingNewsletter] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -55,16 +57,41 @@ export function AdminSubscribers() {
     }
   }
 
+  // Sends every queued product/gallery item to the Resend broadcast segment. The
+  // provider surfaces the outcome (sent / nothing queued / failure) as a toast,
+  // so this handler only manages the confirming modal and its busy state.
+  async function handleSendNewsletter() {
+    setSendingNewsletter(true);
+    try {
+      await sendNewsletter();
+      setConfirmNewsletter(false);
+    } catch {
+    } finally {
+      setSendingNewsletter(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-800" style={{ fontFamily: "Poppins, sans-serif" }}>Subscribers</h1>
           <p className="text-gray-500 text-sm mt-0.5">
-            {activeSubscriberCount} confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"} will be emailed when you add a product
+            {activeSubscriberCount} confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"} will receive your next newsletter
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setConfirmNewsletter(true);
+            }}
+            disabled={activeSubscriberCount === 0 || sendingNewsletter}
+            title={activeSubscriberCount === 0 ? "No confirmed subscribers yet" : undefined}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ background: "#1D4ED8" }}
+          >
+            <Send size={16} /> Send Newsletter
+          </button>
           <button
             onClick={() => refreshSubscribers()}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 transition-colors"
@@ -211,10 +238,63 @@ export function AdminSubscribers() {
 
       {deleting && (
         <ConfirmModal
-          message={`Remove "${deleting.email}" from the list entirely? If they are an active subscriber they will stop receiving product updates.`}
+          message={`Remove "${deleting.email}" from the list entirely? If they are an active subscriber they will stop receiving newsletters.`}
           onConfirm={handleDelete}
           onCancel={() => setDeleting(null)}
         />
+      )}
+
+      {confirmNewsletter && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => {
+              if (!sendingNewsletter) setConfirmNewsletter(false);
+            }}
+          />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <div className="flex items-start gap-4 mb-6">
+              <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                <Send size={18} className="text-blue-700" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-gray-800" style={{ fontFamily: "Poppins, sans-serif" }}>
+                  Send newsletter?
+                </h3>
+                <p className="text-sm text-gray-600 mt-1 leading-relaxed">
+                  Emails every product and gallery piece added since the last send to{" "}
+                  <span className="font-semibold text-gray-800">{activeSubscriberCount}</span>{" "}
+                  confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"}. The queue is cleared afterward.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => setConfirmNewsletter(false)}
+                disabled={sendingNewsletter}
+                className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSendNewsletter}
+                disabled={sendingNewsletter}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60"
+                style={{ background: "#1D4ED8" }}
+              >
+                {sendingNewsletter ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" /> Sending…
+                  </>
+                ) : (
+                  <>
+                    <Send size={16} /> Send now
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

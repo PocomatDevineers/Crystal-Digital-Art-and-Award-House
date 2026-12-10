@@ -1,10 +1,13 @@
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle, Eye, Lock, Mail } from "lucide-react";
 import { API_BASE } from "../../utils/api";
+import { useToast } from "../../../components/ui/toast";
 
-// Login screen: POSTs email/password to /admin/admin-login and stores the
-// returned JWT in sessionStorage on success.
+// Login screen: POSTs email/password to /admin/admin-login. The tokens come back
+// as httpOnly cookies (credentials: "include"); nothing is stored in the browser
+// by JavaScript.
 export function AdminLogin({ onLogin }: { onLogin: () => void }) {
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -50,13 +53,13 @@ export function AdminLogin({ onLogin }: { onLogin: () => void }) {
     try {
       const res = await fetch(`${API_BASE}/admin/admin-login`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: username, password }),
       });
       const data = await res.json();
       if (data.status && res.ok) {
-        sessionStorage.setItem("cdaah_admin", "1");
-        sessionStorage.setItem("cdaah_token", data.token);
+        toast.success("Signed in successfully");
         onLogin();
       } else {
         setError(data.message || "Invalid credentials. Please check your email and password.");

@@ -5,9 +5,9 @@ import mongoose from "mongoose";
 // visitor sees is the rule the database enforces.
 export const QUOTE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// `status` only ever moves through the admin PUT (which emails the customer on
-// a real transition). The public POST writes "new" itself and ignores anything
-// posted alongside it, so a crafted body cannot pre-close its own quote.
+// `status` only ever moves through the admin PUT (a plain update, no email). The
+// public POST writes "new" itself and ignores anything posted alongside it, so a
+// crafted body cannot pre-close its own quote.
 const QuoteSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },

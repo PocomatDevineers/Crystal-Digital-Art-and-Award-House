@@ -54,8 +54,10 @@ export const deleteAdmin = async (req, res) => {
     const { id } = req.params;
     const admin = await AdminModel.findById(id);
     if (!admin) return res.status(404).json({ status: false, message: "Admin not found" });
-    const me = String(req.admin?.id || "");
-    if (me && String(admin._id) === me) {
+    // requireAdmin guarantees an admin caller, so blocking self-delete also
+    // guarantees at least one admin always remains in the system.
+    const me = String(req.admin?.id ?? "");
+    if (!me || String(admin._id) === me) {
       return res.status(400).json({ status: false, message: "Cannot delete your own account" });
     }
     await admin.deleteOne();

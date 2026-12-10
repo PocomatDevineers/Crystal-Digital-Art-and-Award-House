@@ -8,10 +8,21 @@ import { SiteSettings } from "../../types/interface/setting/siteSetting";
 import { Subscriber } from "../../types/interface/subscriber/subscriber";
 import type { AdminUser } from "../../types/adminUser";
 import { SEED_SETTINGS } from "../../data/seed";
-import { api, setUnauthorizedHandler, TOKEN_KEY, usersApi } from "../../utils/api";
+import {
+  api,
+  setUnauthorizedHandler,
+  usersApi,
+  newsletterApi,
+  fetchMe,
+  logoutSession,
+} from "../../utils/api";
+import type { NewsletterSendResult } from "../../utils/api";
+import { useToast } from "../../../components/ui/toast";
 
 type AdminContextValue = {
   authed: boolean;
+  /** True until the initial /me check settles, so the login screen cannot flash. */
+  initializing: boolean;
   onLogin: () => void;
   onLogout: () => void;
   loading: boolean;
@@ -52,8 +63,13 @@ type AdminContextValue = {
   subscribers: Subscriber[];
   deleteSubscriber: (id: string) => Promise<void>;
   refreshSubscribers: () => Promise<void>;
-  /** How many rows the next product broadcast would actually go out to. */
+  /** How many rows the next newsletter would actually go out to. */
   activeSubscriberCount: number;
+  /**
+   * Sends every queued product/gallery item to the Resend broadcast segment and
+   * clears the queue. `sent: false` with reason "empty" means nothing was queued.
+   */
+  sendNewsletter: () => Promise<NewsletterSendResult>;
   users: AdminUser[];
   refreshUsers: () => Promise<void>;
   addUser: (data: import("../../types/adminUser").AdminUserCreate) => Promise<void>;
@@ -68,9 +84,10 @@ const AdminContext = createContext<AdminContextValue | undefined>(undefined);
 // async mutator for each. Pages consume it via useAdmin() instead of props.
 // Mutations are real API calls, never local-state tricks.
 export function AdminProvider({ children }: { children: React.ReactNode }) {
-  const [authed, setAuthed] = useState(
-    () => sessionStorage.getItem("cdaah_admin") === "1"
-  );
+  // The httpOnly cookies are invisible to JS, so auth is proven by calling
+  // /admin/me on boot rather than by reading a stored flag.
+  const [authed, setAuthed] = useState(false);
+  const [initializing, setInitializing] = useState(true);
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
@@ -82,6 +99,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<SiteSettings>(SEED_SETTINGS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const toast = useToast();
 
   const clearError = useCallback(() => setError(""), []);
 
@@ -92,18 +110,44 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Something went wrong";
+      // A 401 is handled by the session-expiry flow, so it must not raise a
+      // toast on top of the automatic sign-out. Everything else pops.
       if (!(err && typeof err === "object" && "status" in err && (err as { status: number }).status === 401)) {
         setError(message);
+        toast.error(message);
       }
       throw err;
     }
-  }, []);
+  }, [toast]);
 
   const onLogout = useCallback(() => {
-    sessionStorage.removeItem("cdaah_admin");
-    sessionStorage.removeItem(TOKEN_KEY);
+    // Clears the httpOnly cookies server-side; the local state follows.
+    logoutSession();
     setCurrentUser(null);
     setAuthed(false);
+  }, []);
+
+  // Boot check: does this browser already hold valid auth cookies? A 401 is
+  // retried once after a refresh inside fetchMe().
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchMe()
+      .then((user) => {
+        if (cancelled) return;
+        if (user) {
+          setCurrentUser(user);
+          setAuthed(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setInitializing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -137,26 +181,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         setSubscribers(sub);
         if (s) setSettings(s);
 
+        // Refresh the identity too (a fresh login has no user object yet).
+        return fetchMe();
+      })
+      .then((user) => {
+        if (!cancelled && user) setCurrentUser(user);
       })
       .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof Error && !/session expired/i.test(err.message)) {
-          setError(err.message);
-        }
-      })
-            .then(() => {
-        if (cancelled) return;
-        return fetch((import.meta.env.VITE_API_BASE ?? "http://localhost:3000") + "/admin/me", {
-          headers: { Authorization: `Bearer ${sessionStorage.getItem("cdaah_token") || ""}` },
-        })
-          .then((r) => r.json())
-          .then((me: any) => {
-            const u = me?.data || me?.user;
-            if (u) setCurrentUser(u);
-          })
-          .catch(() => {});
-      })
-.catch((err) => {
         if (cancelled) return;
         if (err instanceof Error && !/session expired/i.test(err.message)) {
           setError(err.message);
@@ -174,17 +205,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const createProduct = (data: Omit<AdminProduct, "id">) =>
     run(() => api.create<AdminProduct>("products", data)).then((created) => {
       setProducts((prev) => [created, ...prev]);
+      toast.success(`"${created.name}" added to products`);
       return created;
     });
 
   const updateProduct = async (id: string, data: Omit<AdminProduct, "id">) => {
     const updated = await run(() => api.update<AdminProduct>("products", id, data));
     setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
+    toast.success(`"${updated.name}" updated`);
   };
 
   const deleteProduct = async (id: string) => {
     await run(() => api.remove("products", id));
     setProducts((prev) => prev.filter((p) => p.id !== id));
+    toast.success("Product deleted");
   };
 
   const createCategory = (name: string) =>
@@ -192,6 +226,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       // Appended locally rather than re-sorted: the API already returns the
       // display order and a new category lands last in it.
       setCategories((prev) => [...prev, created]);
+      toast.success(`Category "${created.name}" added`);
       return created;
     });
 
@@ -212,6 +247,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         prev.map((g) => (g.cat === previous ? { ...g, cat: updated.name } : g))
       );
     }
+    toast.success(`Category renamed to "${updated.name}"`);
   };
 
   // Deleting a category does not delete what used it: the server clears `cat`,
@@ -226,48 +262,57 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setGallery((prev) =>
       prev.map((g) => (g.cat === name ? { ...g, cat: "" } : g))
     );
+    toast.success(`Category "${name}" deleted`);
   };
 
   const createGalleryItem = (data: Omit<GalleryItem, "id">) =>
     run(() => api.create<GalleryItem>("gallery", data)).then((created) => {
       setGallery((prev) => [created, ...prev]);
+      toast.success(`"${created.label}" added to gallery`);
       return created;
     });
 
   const updateGalleryItem = async (id: string, data: Omit<GalleryItem, "id">) => {
     const updated = await run(() => api.update<GalleryItem>("gallery", id, data));
     setGallery((prev) => prev.map((g) => (g.id === id ? updated : g)));
+    toast.success(`"${updated.label}" updated`);
   };
 
   const deleteGalleryItem = async (id: string) => {
     await run(() => api.remove("gallery", id));
     setGallery((prev) => prev.filter((g) => g.id !== id));
+    toast.success("Gallery item deleted");
   };
 
   const createTestimonial = (data: Omit<Testimonial, "id">) =>
     run(() => api.create<Testimonial>("testimonials", data)).then((created) => {
       setTestimonials((prev) => [created, ...prev]);
+      toast.success("Testimonial added");
       return created;
     });
 
   const updateTestimonial = async (id: string, data: Omit<Testimonial, "id">) => {
     const updated = await run(() => api.update<Testimonial>("testimonials", id, data));
     setTestimonials((prev) => prev.map((t) => (t.id === id ? updated : t)));
+    toast.success("Testimonial updated");
   };
 
   const deleteTestimonial = async (id: string) => {
     await run(() => api.remove("testimonials", id));
     setTestimonials((prev) => prev.filter((t) => t.id !== id));
+    toast.success("Testimonial deleted");
   };
 
   const updateQuoteStatus = async (id: string, status: QuoteRequest["status"]) => {
     const updated = await run(() => api.update<QuoteRequest>("quotes", id, { status }));
     setQuotes((prev) => prev.map((q) => (q.id === id ? updated : q)));
+    toast.success(`Quote marked as ${status}`);
   };
 
   const deleteQuote = async (id: string) => {
     await run(() => api.remove("quotes", id));
     setQuotes((prev) => prev.filter((q) => q.id !== id));
+    toast.success("Quote request deleted");
   };
 
   const refreshQuotes = async () => {
@@ -278,11 +323,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const saveSettings = async (data: SiteSettings) => {
     const saved = await run(() => api.saveSettings<SiteSettings>(data));
     if (saved) setSettings(saved);
+    toast.success("Settings saved");
   };
 
   const deleteSubscriber = async (id: string) => {
     await run(() => api.remove("subscribers", id));
     setSubscribers((prev) => prev.filter((s) => s.id !== id));
+    toast.success("Subscriber removed");
   };
 
   // Somebody can subscribe while the dashboard is open, exactly like a new
@@ -293,8 +340,18 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setSubscribers(fresh);
   };
 
+  const sendNewsletter = () =>
+    run(() => newsletterApi.send()).then((result) => {
+      if (result.sent) {
+        toast.success(
+          `Newsletter sent to ${activeSubscriberCount} subscriber${activeSubscriberCount === 1 ? "" : "s"}`
+        );
+      } else if (result.reason === "empty") {
+        toast.info("Nothing new to announce yet — add a product or gallery piece first.");
+      }
+      return result;
+    });
 
-  
   const refreshUsers = async () => {
     const u = await run(() => usersApi.list());
     setUsers(u);
@@ -302,10 +359,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const addUser = async (data: import("../../types/adminUser").AdminUserCreate) => {
     const created = await run(() => usersApi.create(data));
     setUsers((prev) => [created, ...prev]);
+    toast.success(`${created.role === "admin" ? "Admin" : "Staff"} account "${created.name}" created`);
   };
   const deleteUser = async (id: string) => {
     await run(() => usersApi.remove(id));
     setUsers((prev) => prev.filter((x) => x.id !== id));
+    toast.success("Account deleted");
   };
   const isAdminUser = currentUser?.role === "admin";
 
@@ -316,6 +375,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     <AdminContext.Provider
       value={{
         authed,
+        initializing,
         onLogin: () => setAuthed(true),
         onLogout,
         loading,
@@ -348,6 +408,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         deleteSubscriber,
         refreshSubscribers,
         activeSubscriberCount,
+        sendNewsletter,
         users,
         refreshUsers,
         addUser,

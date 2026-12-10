@@ -16,7 +16,7 @@ const ROLE_STYLE: Record<AdminRole, { label: string; color: string; bg: string }
 // requireAdmin-protected server-side, so a staff member sees an explanation
 // instead of a table whose every write would 403.
 export function AdminManagement() {
-  const { users, refreshUsers, addUser, deleteUser, isAdminUser, error, clearError } = useAdmin();
+  const { users, refreshUsers, addUser, deleteUser, isAdminUser, currentUser, error, clearError } = useAdmin();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -61,6 +61,12 @@ export function AdminManagement() {
 
   async function handleDelete() {
     if (!deleting) return;
+    // Guard even though the button is hidden for your own row — the server
+    // refuses this too, but never fire the request in the first place.
+    if (currentUser && deleting.id === currentUser.id) {
+      setDeleting(null);
+      return;
+    }
     try {
       await deleteUser(deleting.id);
       setDeleting(null);
@@ -118,9 +124,15 @@ export function AdminManagement() {
               <tbody>
                 {users.map((u) => {
                   const style = ROLE_STYLE[u.role] ?? ROLE_STYLE.staff;
+                  const isSelf = currentUser?.id === u.id;
                   return (
                     <tr key={u.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50">
-                      <td className="px-5 py-3.5 text-sm font-medium text-gray-800">{u.name}</td>
+                      <td className="px-5 py-3.5 text-sm font-medium text-gray-800">
+                        {u.name}
+                        {isSelf && (
+                          <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">You</span>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5 text-sm text-gray-600 break-all">{u.email}</td>
                       <td className="px-5 py-3.5">
                         <span className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ color: style.color, background: style.bg }}>
@@ -128,13 +140,17 @@ export function AdminManagement() {
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <button
-                          onClick={() => setDeleting(u)}
-                          aria-label={`Delete ${u.name}`}
-                          className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {isSelf ? (
+                          <span className="text-xs text-gray-400" title="You cannot delete your own account">—</span>
+                        ) : (
+                          <button
+                            onClick={() => setDeleting(u)}
+                            aria-label={`Delete ${u.name}`}
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

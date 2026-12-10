@@ -1,8 +1,5 @@
-// Only the settings placeholder survives here. The products/gallery/testimonials/quotes
-// arrays were removed once the dashboard moved off localStorage onto the API, and the
-// public website content now lives in MongoDB (served by the backend's public API).
-//
 // SEED_SETTINGS is the placeholder shown before GET /admin/settings resolves.
+// All real content lives in MongoDB, served by the backend's public API.
 
 import { SiteSettings } from "../types/interface/setting/siteSetting";
 

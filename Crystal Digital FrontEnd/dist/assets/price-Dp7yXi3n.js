@@ -1,0 +1,1 @@
+const s="All",r="Uncategorized";function c(t,n){const e=["All",...t.map(a=>a.name)];return n>0?[...e,r]:e}function o(t,n){return n==="All"?!0:n===r?!t:t===n}const L=t=>t||r,i=t=>String(t??"").trim()||"N/A";export{s as A,L as a,c,o as i,i as p};

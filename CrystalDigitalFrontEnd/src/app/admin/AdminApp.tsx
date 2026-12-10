@@ -18,7 +18,18 @@ export default function AdminApp() {
     });
   }, []);
 
-  const { authed, onLogin, loading } = useAdmin();
+  const { authed, onLogin, loading, initializing } = useAdmin();
+
+  // While the cookie-based /me check is running we cannot know whether to show
+  // the login screen yet, so show the spinner instead of a login flash.
+  if (initializing) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-gray-50">
+        <Loader2 size={28} className="text-blue-600 animate-spin" />
+        <p className="text-sm text-gray-500 font-medium">Checking session…</p>
+      </div>
+    );
+  }
 
   if (!authed) return <AdminLogin onLogin={onLogin} />;
 

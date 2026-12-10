@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { AlertCircle, Image, Loader2, X } from "lucide-react";
-import { API_BASE, getToken } from "../../utils/api";
+import { authFetch } from "../../utils/api";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -41,11 +41,9 @@ export function ImageUploadField({
     setUploading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/upload`, {
+      // authFetch sends the httpOnly access cookie and refreshes once on 401.
+      const res = await authFetch("/upload", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${getToken()}`,
-        },
         body,
       });
 

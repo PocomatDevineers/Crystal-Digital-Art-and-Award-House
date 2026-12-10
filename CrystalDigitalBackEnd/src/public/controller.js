@@ -8,7 +8,7 @@ import { QuoteModel, QUOTE_EMAIL_PATTERN } from "../admin/quotes/model.js";
 import { SubscriberModel, SUBSCRIBER_EMAIL_PATTERN } from "../admin/subscribers/model.js";
 import { fail, mapDoc } from "../utils/crud.js";
 import {
-  notifyOwnerOfQuote,
+  notifySubmitterOfEnquiry,
   notifySubscriberOfConfirmation,
 } from "../utils/notifications.js";
 import { verifySubscriberToken } from "../utils/subscribeTokens.js";
@@ -376,14 +376,11 @@ export const createPublicQuote = async (req, res) => {
       console.warn(`[artwork] over daily budget — ${doc._id} saved without its image`);
     }
 
-    // Fire-and-forget on purpose. The quote is already saved, so a mail outage
-    // must not turn a successful submission into a failed form — the owner also
-    // sees every enquiry in the admin dashboard regardless. Awaited only in the
-    // sense that the artwork link above is already on `doc`, so the alert can
-    // include it. `product` is the lean row loaded above (null for a general
-    // enquiry), so the owner alert can show the product's list price alongside
-    // the enquiry without a second lookup.
-    notifyOwnerOfQuote(doc, product?.price ?? "");
+    // One confirmation to the submitter (quote receipt or "message received").
+    // No owner alert: the admin reads enquiries in the dashboard, and this keeps
+    // Resend's 100/day free tier for the three emails that matter. Fire-and-forget
+    // — the row is already saved, so a mail outage must not fail the submission.
+    notifySubmitterOfEnquiry(doc);
 
     res.status(201).json({
       status: true,

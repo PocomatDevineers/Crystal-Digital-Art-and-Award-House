@@ -1,16 +1,11 @@
-// Where the admin API lives. VITE_API_BASE is baked in at build time and must
-// point at the deployed backend; the dev default is the local API.
-export const API_BASE =
-  import.meta.env.VITE_API_BASE ?? "http://localhost:3000";
-
-export const TOKEN_KEY = "cdaah_token";
+// Where the admin API lives. VITE_API_BASE is baked in at build time; the empty
+// default means "same origin" so the Vite dev proxy (see vite.config.ts) and a
+// same-domain prod deploy both work. Every request is sent with
+// credentials: "include" — the access + refresh tokens live in httpOnly cookies
+// and are never read or written by JavaScript.
+export const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 import type { AdminUser, AdminUserCreate } from "../types/adminUser";
-
-// The session JWT, kept in sessionStorage so it clears when the tab closes.
-export function getToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY);
-}
 
 // Error the request layer throws: carries the HTTP status (0 = unreachable).
 export class ApiError extends Error {
@@ -32,25 +27,86 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
   onUnauthorized = handler;
 }
 
+// Coalesce concurrent refreshes so ten parallel 401s trigger one POST /refresh.
+let refreshPromise: Promise<boolean> | null = null;
+
+export function refreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${API_BASE}/admin/refresh`, {
+      method: "POST",
+      credentials: "include",
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+
+  return refreshPromise;
+}
+
+// Ends the session server-side (clears the httpOnly cookies).
+export async function logoutSession(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/admin/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch {
+    // Ignore — the local authed state is cleared regardless.
+  }
+}
+
+// Fetch wrapper that attaches cookies and retries once after refreshing the
+// access token. Returns the raw Response so callers (e.g. uploads) can opt in.
+export async function authFetch(
+  path: string,
+  options: RequestInit = {}
+): Promise<Response> {
+  const send = () =>
+    fetch(`${API_BASE}/admin${path}`, {
+      ...options,
+      credentials: "include",
+    });
+
+  let res = await send();
+
+  if (res.status === 401) {
+    const refreshed = await refreshSession();
+    if (refreshed) res = await send();
+  }
+
+  return res;
+}
+
+// Proves the session from the cookies and returns the current admin, or null.
+// Used on boot because an httpOnly cookie cannot be inspected from JavaScript.
+export async function fetchMe(): Promise<AdminUser | null> {
+  const res = await authFetch("/me");
+  if (!res.ok) return null;
+
+  const payload = await res.json().catch(() => null);
+  return (payload?.data as AdminUser) ?? null;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
+  const body = options.body;
+  const isForm = body instanceof FormData;
 
   let res: Response;
 
   try {
-    res = await fetch(`${API_BASE}/admin${path}`, {
+    res = await authFetch(path, {
       ...options,
       headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.body instanceof FormData
-          ? {}
-          : { "Content-Type": "application/json" }),
+        ...(isForm ? {} : { "Content-Type": "application/json" }),
         ...options.headers,
       },
     });
   } catch {
     throw new ApiError(
-      `Cannot reach the server at ${API_BASE}. Is the backend running?`,
+      `Cannot reach the server at ${API_BASE || "this origin"}. Is the backend running?`,
       0
     );
   }
@@ -96,4 +152,18 @@ export const usersApi = {
   list: () => api.getAll<AdminUser>("users"),
   create: (data: AdminUserCreate) => api.create<AdminUser>("users", data),
   remove: (id: string) => api.remove("users", id),
+};
+
+// Manual newsletter: sends every queued product/gallery item to the Resend
+// broadcast segment. `sent: false` with reason "empty" means nothing was queued.
+export type NewsletterSendResult = {
+  sent: boolean;
+  count?: number;
+  reason?: string;
+  id?: string;
+};
+
+export const newsletterApi = {
+  send: () =>
+    request<NewsletterSendResult>("/newsletter/send", { method: "POST" }),
 };

@@ -1,6 +1,6 @@
 import { deleteOne, fail, getAll, mapDoc, updateOne } from "../../utils/crud.js";
-import { notifySubscribersOfProduct } from "../../utils/notifications.js";
 import { ProductModel } from "./model.js";
+import { enqueueProduct } from "../newsletter/queue.js";
 
 const withImages = { withImages: true };
 
@@ -33,10 +33,10 @@ const uniqueSlug = async (name) => {
   return candidate;
 };
 
-// Hand-written rather than the createOne factory purely so the newsletter
-// broadcast has a home. The saved doc, the 201, and the mapDoc body are all
-// unchanged, and a ValidationError still surfaces through fail() as a 400 with
-// the field map the admin modal renders.
+// Hand-written rather than the createOne factory because the slug is derived and
+// de-duplicated here. A ValidationError still surfaces through fail() as a 400
+// with the field map the admin modal renders. New-product announcements are sent
+// separately via Resend Broadcasts, not from this endpoint.
 export const createProduct = async (req, res) => {
   try {
     // req.body is not spread wholesale: `slug` and `id` are server-owned, so a
@@ -57,11 +57,9 @@ export const createProduct = async (req, res) => {
       slug: await uniqueSlug(req.body.name),
     });
 
-    // Fire-and-forget and never awaited, same as the quote alert: the product is
-    // already saved, so a mail outage must not fail the admin's save. It returns
-    // immediately when nobody is subscribed, when the product has no slug, or
-    // when no API key is configured, so this costs one query on an idle list.
-    notifySubscribersOfProduct(doc);
+    // Snapshot into the newsletter queue for the next manual send. Fire-and-forget:
+    // a queue failure must not fail the save.
+    enqueueProduct(doc);
 
     res.status(201).json({ status: true, data: mapDoc(doc) });
   } catch (error) {

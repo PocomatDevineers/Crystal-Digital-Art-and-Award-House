@@ -1,10 +1,16 @@
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import { AdminModel } from "./model.js";
 import {
   verifyResetToken,
   passwordFingerprint,
 } from "../../utils/resetTokens.js";
 import { notifyAdminPasswordReset } from "../../utils/notifications.js";
+import {
+  setAuthCookies,
+  clearAuthCookies,
+  getRefreshToken,
+} from "../../utils/cookies.js";
 
 // Whitelist, not a spread of the Mongoose document: the response must never
 // carry the password hash (or anything else the schema happens to hold).
@@ -112,9 +118,10 @@ export const adminRegister = async (req, res) => {
 
 
 
-// POST /admin/admin-login — returns the JWT plus the same whitelisted user
-// shape. The hash is opted back in with .select("+password") because the schema
-// keeps it out of normal queries; the catch must answer 500, never hang.
+// POST /admin/admin-login — the tokens are written as httpOnly cookies and are
+// NEVER placed in the JSON body, so JavaScript cannot read them. The hash is
+// opted back in with .select("+password") because the schema keeps it out of
+// normal queries; the catch must answer 500, never hang.
 export const adminLogin = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -144,12 +151,15 @@ export const adminLogin = async (req, res) => {
       });
     }
 
-    const token = isUser.generateToken();
+    setAuthCookies(
+      res,
+      isUser.generateAccessToken(),
+      isUser.generateRefreshToken()
+    );
 
     return res.status(200).json({
       status: true,
       message: "Login successful",
-      token,
       user: safeUser(isUser),
     });
   } catch (error) {
@@ -160,6 +170,52 @@ export const adminLogin = async (req, res) => {
       message: "Internal server error",
     });
   }
+};
+
+// POST /admin/refresh — trades the refresh cookie for a fresh access + refresh
+// pair (rotation). The token version has to match, so a password reset revokes
+// it. Both cookies are re-set; the body only carries the user, never a token.
+export const adminRefresh = async (req, res) => {
+  const token = getRefreshToken(req);
+
+  if (!token) {
+    return res
+      .status(401)
+      .json({ status: false, message: "No refresh token" });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.REFRESH_TOKEN_SECRET);
+    const admin = await AdminModel.findById(decoded.id);
+
+    if (!admin || (admin.tokenVersion ?? 0) !== (decoded.tv ?? 0)) {
+      clearAuthCookies(res);
+      return res
+        .status(401)
+        .json({ status: false, message: "Invalid refresh token" });
+    }
+
+    setAuthCookies(
+      res,
+      admin.generateAccessToken(),
+      admin.generateRefreshToken()
+    );
+
+    return res.status(200).json({ status: true, user: safeUser(admin) });
+  } catch {
+    // Expired/tampered/rotated-away: clear the stale cookies and answer 401.
+    clearAuthCookies(res);
+    return res
+      .status(401)
+      .json({ status: false, message: "Invalid or expired refresh token" });
+  }
+};
+
+// POST /admin/logout — clears both cookies. Public on purpose so a session can
+// always be ended even when its access token has already expired.
+export const adminLogout = (_req, res) => {
+  clearAuthCookies(res);
+  return res.status(200).json({ status: true, message: "Logged out" });
 };
 
 // GET /admin/me — req.admin was set by authMiddleware, so this just proves the
@@ -252,8 +308,10 @@ export const adminResetPassword = async (req, res) => {
     }
 
     // Setting and saving runs the schema's pre-save hash hook. The controller
-    // deliberately does not build a hash itself.
+    // deliberately does not build a hash itself. Bumping tokenVersion revokes
+    // every access/refresh token issued before this reset.
     admin.password = password;
+    admin.tokenVersion = (admin.tokenVersion ?? 0) + 1;
     await admin.save();
 
     return res.status(200).json({

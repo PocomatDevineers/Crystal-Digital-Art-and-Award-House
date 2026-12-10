@@ -1,6 +1,5 @@
 import { createOne, deleteOne, fail, getAll, isObjectId, mapDoc } from "../../utils/crud.js";
 import { QuoteModel } from "./model.js";
-import { notifyCustomerOfStatus } from "../../utils/notifications.js";
 
 // Admin list (newest first) and the dashboard's own create. The public path is
 // POST /api/quotes, which is the one that validates against the product's
@@ -16,31 +15,23 @@ export const deleteQuote = deleteOne(QuoteModel, {
   imageField: "attachmentPublicId",
 });
 
-// The generic crud updateOne() is not used for quotes. It cannot tell whether the
-// status actually changed, and the customer email has to be sent from the stored
-// document — the recipient must never be taken from the request body, or this
-// endpoint becomes an open relay that will happily email anyone.
+// Hand-written rather than the generic crud updateOne() so a bad id answers 404
+// and validation errors keep their field map. A status change no longer emails
+// the customer (Resend's free tier is reserved for resets + subscription opt-ins),
+// so this is now a plain update.
 export const updateQuote = async (req, res) => {
   if (!isObjectId(req.params.id)) {
     return res.status(404).json({ status: false, message: "Not found" });
   }
 
   try {
-    const before = await QuoteModel.findById(req.params.id).lean();
-
-    if (!before) {
-      return res.status(404).json({ status: false, message: "Not found" });
-    }
-
     const doc = await QuoteModel.findByIdAndUpdate(req.params.id, req.body, {
       returnDocument: "after",
       runValidators: true,
     });
 
-    // Only a real transition notifies. Re-saving the same status (or editing any
-    // other field) must not send a second email.
-    if (req.body?.status && req.body.status !== before.status) {
-      notifyCustomerOfStatus(doc);
+    if (!doc) {
+      return res.status(404).json({ status: false, message: "Not found" });
     }
 
     res.json({ status: true, data: mapDoc(doc) });

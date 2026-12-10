@@ -1,34 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/Textarea";
-import { AlertCircle, CheckCircle, Loader2, Save } from "lucide-react";
+import { AlertCircle, Loader2, Save } from "lucide-react";
 import { useAdmin } from "../components/layout/adminProvider";
 
 // Settings page: edits the single business-details document via PUT /admin/settings.
 export function AdminSettings() {
   const { settings, saveSettings, error, loading } = useAdmin();
   const [form, setForm] = useState({ ...settings });
-  const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setForm({ ...settings });
   }, [settings]);
 
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
-
+  // saveSettings surfaces the result (success or failure) as a toast, so this
+  // handler only owns the button's busy state.
   async function handleSave() {
     setSaving(true);
     try {
       await saveSettings(form);
-      setSaved(true);
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-      savedTimer.current = setTimeout(() => setSaved(false), 2500);
     } catch {
     } finally {
       setSaving(false);
@@ -41,13 +32,6 @@ export function AdminSettings() {
         <h1 className="text-2xl font-bold text-gray-800" style={{ fontFamily: "Poppins, sans-serif" }}>Settings</h1>
         <p className="text-gray-500 text-sm mt-0.5">Manage your business information and site settings.</p>
       </div>
-
-      {saved && (
-        <div className="flex items-center gap-3 p-4 rounded-xl bg-green-50 border border-green-200">
-          <CheckCircle size={18} className="text-green-600" />
-          <p className="text-green-700 text-sm font-medium">Settings saved successfully!</p>
-        </div>
-      )}
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
         <h2 className="font-bold text-gray-700 text-sm uppercase tracking-wide" style={{ fontFamily: "Poppins, sans-serif" }}>Business Information</h2>

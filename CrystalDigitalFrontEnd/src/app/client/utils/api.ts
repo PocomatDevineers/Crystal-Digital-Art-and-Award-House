@@ -6,9 +6,9 @@ import type {
 } from "../types/Public";
 
 // "Where is the API?" — the public site's only HTTP access point. VITE_API_BASE
-// is baked in at build time; the dev default is the local backend.
-export const PUBLIC_API_BASE =
-  import.meta.env.VITE_API_BASE ?? "http://localhost:3000";
+// is baked in at build time; the empty default means "same origin", served by
+// the Vite dev proxy in development and a same-domain deploy in production.
+export const PUBLIC_API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 // Error for public API failures; carries the HTTP status (0 = unreachable) and
 // the server's field-level validation map, shown next to the form fields.

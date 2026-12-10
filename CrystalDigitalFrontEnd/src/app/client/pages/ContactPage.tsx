@@ -6,8 +6,9 @@ import { PublicApiError, publicApi } from "../utils/api";
 import { useSiteData } from "../components/layout/siteDataProvider";
 import { whatsappLink } from "../data/siteDefaults";
 import { applyPageMeta } from "../utils/seo";
+import { useToast } from "../../components/ui/toast";
 
-import { CheckCircle, ChevronDown, Clock, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Send } from "lucide-react";
+import { ChevronDown, Clock, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Send } from "lucide-react";
 
 const EMPTY_FORM = {
   name: "",
@@ -32,8 +33,8 @@ export function ContactPage() {
     });
   }, []);
   const { settings } = useSiteData();
+  const toast = useToast();
   const [form, setForm] = useState(EMPTY_FORM);
-  const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -67,19 +68,20 @@ export function ContactPage() {
         website: form.website,
       });
 
-      setSent(true);
-      setTimeout(() => setSent(false), 5000);
       setForm(EMPTY_FORM);
+      toast.success("Your message has been sent! We'll contact you soon.");
     } catch (error) {
       if (error instanceof PublicApiError) {
         setFieldErrors(error.fields);
         setSendError(error.message);
+        toast.error(error.message);
         return;
       }
 
       setSendError(
         "Failed to send — please try again or reach us on WhatsApp directly."
       );
+      toast.error("Failed to send your message. Please try again.");
     } finally {
       setSending(false);
     }
@@ -270,24 +272,6 @@ export function ContactPage() {
             >
               Send Us a Message
             </h2>
-            {sent && (
-              <div
-                className="mb-5 px-5 py-4 rounded-xl flex items-center gap-3"
-                style={{
-                  background: "#ECFDF5",
-                  border: "1px solid #6EE7B7",
-                }}
-              >
-                <CheckCircle
-                  size={18}
-                  style={{ color: "#10B981" }}
-                />
-                <span className="text-sm font-medium text-green-800">
-                  Your message has been sent! We'll contact you
-                  soon.
-                </span>
-              </div>
-            )}
             <form
               onSubmit={handleSubmit}
               className="flex flex-col gap-4"

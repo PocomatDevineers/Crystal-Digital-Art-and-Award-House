@@ -1,6 +1,8 @@
 import {
   adminLogin,
   adminRegister,
+  adminRefresh,
+  adminLogout,
   getMe,
   adminForgotPassword,
   adminResetPassword,
@@ -14,6 +16,7 @@ import { GalleryRoute } from "./gallery/route.js";
 import { TestimonialRoute } from "./testimonials/route.js";
 import { SettingRoute } from "./settings/route.js";
 import { SubscriberRoute } from "./subscribers/route.js";
+import { NewsletterRoute } from "./newsletter/route.js";
 import { UploadRoute } from "./upload/route.js";
 import { UsersRoute } from "./users/route.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
@@ -31,8 +34,15 @@ export const AdminRoute = express.Router();
 // falls back to open access.
 AdminRoute.post("/register", adminRegister);
 
-// Public: exchanges email + password for a JWT plus a whitelisted user object.
+// Public: exchanges email + password for httpOnly access + refresh cookies plus
+// a whitelisted user object (no token in the body).
 AdminRoute.post("/admin-login", adminLogin);
+
+// Public: rotates the refresh cookie into a new access + refresh pair.
+AdminRoute.post("/refresh", adminRefresh);
+
+// Public: clears the auth cookies so a session can always be ended.
+AdminRoute.post("/logout", adminLogout);
 
 // Public: starts a password reset. Always answers 200 without revealing whether
 // the address exists; rate-limited because each hit sends an email.
@@ -65,5 +75,6 @@ AdminRoute.use("/quotes", QuoteRoute);
 AdminRoute.use("/gallery", GalleryRoute);
 AdminRoute.use("/testimonials", TestimonialRoute);
 AdminRoute.use("/subscribers", SubscriberRoute);
+AdminRoute.use("/newsletter", requireAdmin, NewsletterRoute);
 AdminRoute.use("/settings", SettingRoute);
 AdminRoute.use("/users", requireAdmin, UsersRoute);

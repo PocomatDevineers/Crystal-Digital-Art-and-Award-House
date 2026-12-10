@@ -24,6 +24,7 @@ export const adminRegister = async (req, res) => {
     const { name, email, password, secret } = req.body;
 
     const registerSecret = process.env.ADMIN_REGISTER_SECRET;
+    console.log(registerSecret);
 
     if (!registerSecret) {
       console.error("ADMIN_REGISTER_SECRET is not set. Registration is disabled.");
@@ -43,7 +44,7 @@ export const adminRegister = async (req, res) => {
     if (!secretOk) {
       return res.status(401).json({
         status: false,
-        message: "Invalid registration secret",
+        message: "registration secret is required",
       });
     }
 

@@ -394,6 +394,9 @@ export const createPublicQuote = async (req, res) => {
   }
 };
 
+
+
+
 // ── Newsletter ────────────────────────────────────────────────────────────────
 
 // The email itself is never echoed back, and neither is the stored document.
@@ -476,6 +479,9 @@ export const createPublicSubscriber = async (req, res) => {
   }
 };
 
+
+
+
 // One reply for every bad/expired/wrong-purpose token. It never distinguishes
 // between them, so a probed URL learns nothing about what was wrong with it.
 const badToken = (res) =>
@@ -484,6 +490,8 @@ const badToken = (res) =>
     message:
       "This link is invalid or has expired. Please use the most recent email we sent you.",
   });
+
+
 
 // Step two of the double opt-in. POSTed from a page on the site rather than
 // linked straight at this endpoint: email clients auto-follow links with
@@ -527,6 +535,8 @@ export const confirmPublicSubscriber = async (req, res) => {
     fail(res, error);
   }
 };
+
+
 
 // Deliberately idempotent: unsubscribing twice, or clicking a very old link, is
 // a 200 rather than an error. It is a one-way request and there is nothing to

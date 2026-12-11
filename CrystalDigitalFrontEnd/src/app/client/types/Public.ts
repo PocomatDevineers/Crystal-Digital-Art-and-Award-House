@@ -5,6 +5,8 @@ export interface PublicGalleryItem {
   cat: string;
   img: string;
   linkedProductId?: string;
+  /** Price label of the linked product ("Rs. 2,500"), or "" when none. */
+  linkedProductPrice?: string;
 }
 
 /**

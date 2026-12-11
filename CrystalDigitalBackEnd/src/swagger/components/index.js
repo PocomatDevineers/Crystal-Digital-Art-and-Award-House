@@ -783,6 +783,36 @@ const responses = {
     },
   }),
 
+  SuccessPaginated: (schemaRef) => ({
+    description: "Success (paginated)",
+    content: {
+      "application/json": {
+        schema: {
+          allOf: [
+            { $ref: "#/components/schemas/ApiResponse" },
+            {
+              type: "object",
+              properties: {
+                status: { type: "boolean", enum: [true], const: true },
+                data: {
+                  type: "object",
+                  properties: {
+                    items: { type: "array", items: { $ref: schemaRef } },
+                    total: { type: "integer", example: 42 },
+                    page: { type: "integer", example: 1 },
+                    pageSize: { type: "integer", example: 12 },
+                    totalPages: { type: "integer", example: 4 },
+                    uncategorizedCount: { type: "integer", example: 3 },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+  }),
+
   SuccessObject: (schemaRef) => ({
     description: "Success",
     content: {

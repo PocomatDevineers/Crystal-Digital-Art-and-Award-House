@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
 import { ProductModel } from "../admin/products/model.js";
 import { CategoryModel } from "../admin/categories/model.js";
 import { GalleryModel } from "../admin/gallery/model.js";
@@ -10,7 +11,9 @@ import { fail, mapDoc } from "../utils/crud.js";
 import {
   notifySubmitterOfEnquiry,
   notifySubscriberOfConfirmation,
+  isTestAddress,
 } from "../utils/notifications.js";
+import { addContactToSegment, removeContactFromSegment } from "../utils/mailer.js";
 import { verifySubscriberToken } from "../utils/subscribeTokens.js";
 import { uploadImage } from "../claudinery/claudineryService.js";
 import { ALLOWED_IMAGE_MIME_TYPES } from "../middleware/imageUpload.js";
@@ -73,48 +76,209 @@ export const getPublicCategories = async (_req, res) => {
   }
 };
 
-// GET /api/products — what the site is allowed to show.
+// ── Public listing pagination ────────────────────────────────────────────────
+//
+// Products and gallery used to come back as one big array and the browser did
+// the filtering, sorting and "Load more" slicing. That meant the whole catalogue
+// (and every image URL) was downloaded up front. These endpoints now page on the
+// server: the browser asks for one page, with the category/sort/search applied
+// in the query.
+
+const DEFAULT_PAGE_SIZE = 12;
+const MAX_PAGE_SIZE = 60;
+
+// The pills treat "uncategorized" as a filter of its own, but the column stores
+// "" / null / missing rather than a magic string.
+const UNCATEGORIZED_LABEL = "Uncategorized";
+const UNCATEGORIZED_FILTER = {
+  $or: [{ cat: "" }, { cat: { $exists: false } }, { cat: null }],
+};
+
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Clamp ?page/?limit so a crafted URL cannot ask for page 1,000,000 or limit 1e9.
+const readPaging = (req) => {
+  const rawPage = Number.parseInt(req.query.page, 10);
+  const rawLimit = Number.parseInt(req.query.limit, 10);
+
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const pageSize =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(rawLimit, MAX_PAGE_SIZE)
+      : DEFAULT_PAGE_SIZE;
+
+  return { page, pageSize, skip: (page - 1) * pageSize };
+};
+
+// Translate the pill's ?cat= value into a Mongo match. "All"/absent means no
+// filter; "Uncategorized" means the empty/null/missing column.
+const categoryQuery = (cat) => {
+  const value = String(cat ?? "").trim();
+  if (!value || value === "All") return {};
+  if (value === UNCATEGORIZED_LABEL) return UNCATEGORIZED_FILTER;
+  return { cat: value };
+};
+
+const PRODUCT_SORTS = {
+  newest: { createdAt: -1 },
+  "name-asc": { name: 1 },
+  "name-desc": { name: -1 },
+};
+
+// How many rows would sit under the "Uncategorized" pill, so the pill only shows
+// when there is actually something to find there. Scoped by `base` so products
+// only count published rows.
+const countUncategorized = (Model, base = {}) =>
+  Object.keys(base).length
+    ? Model.countDocuments({ $and: [base, UNCATEGORIZED_FILTER] })
+    : Model.countDocuments(UNCATEGORIZED_FILTER);
+
+const paginated = (items, total, page, pageSize, uncategorizedCount) => ({
+  items,
+  total,
+  page,
+  pageSize,
+  totalPages: Math.ceil(total / pageSize),
+  uncategorizedCount,
+});
+
+// GET /api/products — what the site is allowed to show, one page at a time.
+// Query: page, limit, cat, sort (newest|name-asc|name-desc), q (name/desc search).
 export const getPublicProducts = async (req, res) => {
   try {
+    const { page, pageSize, skip } = readPaging(req);
+
     // Only products carrying a slug are published to the site — a slug is what
     // the public /products/:slug URLs resolve against, so a product without one
     // is unreachable and must not be listed.
-    const docs = await ProductModel.find({ slug: { $exists: true, $ne: "" } }).sort({
-      createdAt: 1,
+    const base = { slug: { $exists: true, $ne: "" } };
+    const cat = categoryQuery(req.query.cat);
+
+    const search = String(req.query.q ?? "").trim();
+    const searchQuery = search
+      ? {
+          $or: [
+            { name: { $regex: escapeRegex(search), $options: "i" } },
+            { desc: { $regex: escapeRegex(search), $options: "i" } },
+          ],
+        }
+      : {};
+
+    const parts = [base, cat, searchQuery].filter(
+      (part) => Object.keys(part).length > 0
+    );
+    const query = parts.length ? { $and: parts } : {};
+
+    // _id is the tiebreaker so rows with equal sort keys keep a stable order
+    // across pages (no duplicates/omissions when paging).
+    const sort = PRODUCT_SORTS[String(req.query.sort ?? "")] ?? PRODUCT_SORTS.newest;
+
+    const [docs, total, uncategorized] = await Promise.all([
+      ProductModel.find(query)
+        .sort({ ...sort, _id: 1 })
+        .skip(skip)
+        .limit(pageSize),
+      ProductModel.countDocuments(query),
+      countUncategorized(ProductModel, base),
+    ]);
+
+    res.json({
+      status: true,
+      data: paginated(docs.map(publicProduct), total, page, pageSize, uncategorized),
     });
-    res.json({ status: true, data: docs.map(publicProduct) });
   } catch (error) {
     res.status(500).json({ status: false, message: error.message });
   }
 };
 
-// GET /api/gallery — every item, oldest first so the grid order stays stable.
+// GET /api/products/:slug — a single published product. The detail page used to
+// find this row in the full catalogue it had already downloaded; now it asks for
+// just the one product.
+export const getPublicProduct = async (req, res) => {
+  try {
+    const slug = String(req.params.slug ?? "").trim();
+
+    if (!slug) {
+      return res.status(404).json({ status: false, message: "Product not found" });
+    }
+
+    const doc = await ProductModel.findOne({ slug });
+
+    if (!doc) {
+      return res.status(404).json({ status: false, message: "Product not found" });
+    }
+
+    res.json({ status: true, data: publicProduct(doc) });
+  } catch (error) {
+    res.status(500).json({ status: false, message: error.message });
+  }
+};
+
+// GET /api/gallery — one page of gallery items, oldest first so the grid order
+// stays stable. Query: page, limit, cat.
 export const getPublicGallery = async (req, res) => {
   try {
-    const docs = await GalleryModel.find().sort({ createdAt: 1 });
+    const { page, pageSize, skip } = readPaging(req);
+    const cat = categoryQuery(req.query.cat);
+    const query = Object.keys(cat).length ? cat : {};
 
-    // The admin links a gallery item to a product by the product's Mongo `_id`
-    // (the only id the dashboard knows), but the public product id is its slug —
-    // so the raw stored value never matches `products.find(p => p.id === …)` on
-    // the site. Resolve either form (a Mongo id, or a legacy slug stored in the
-    // field) to the slug the site navigates with, so the lightbox's "Open
-    // Product Page" points at a real product. An unresolvable link — deleted or
-    // slugless product — becomes "", i.e. no button, rather than a dead route.
-    const products = await ProductModel.find({ slug: { $exists: true, $ne: "" } })
-      .select("_id slug")
-      .lean();
+    const [docs, total, uncategorized] = await Promise.all([
+      GalleryModel.find(query)
+        .sort({ createdAt: 1, _id: 1 })
+        .skip(skip)
+        .limit(pageSize)
+        .lean(),
+      GalleryModel.countDocuments(query),
+      countUncategorized(GalleryModel),
+    ]);
+
+    // The admin links a gallery item to a product by its Mongo `_id` (the only id
+    // the dashboard knows), but the public product id is its slug. Resolve the
+    // ids that appear on THIS page only — previously every product was loaded to
+    // build the map, which defeats the point of paging.
+    const linkedIds = [
+      ...new Set(docs.map((doc) => doc.linkedProductId).filter(Boolean)),
+    ];
     const slugFor = new Map();
-    for (const p of products) {
-      slugFor.set(String(p._id), p.slug);
-      slugFor.set(p.slug, p.slug);
+    const priceFor = new Map();
+
+    if (linkedIds.length > 0) {
+      const objectIds = linkedIds.filter((id) => mongoose.isValidObjectId(id));
+      const products = await ProductModel.find({
+        slug: { $exists: true, $ne: "" },
+        $or: [
+          ...(objectIds.length > 0 ? [{ _id: { $in: objectIds } }] : []),
+          { slug: { $in: linkedIds } },
+        ],
+      })
+        .select("_id slug price")
+        .lean();
+
+      for (const p of products) {
+        slugFor.set(String(p._id), p.slug);
+        slugFor.set(p.slug, p.slug);
+        priceFor.set(String(p._id), p.price ?? "");
+        priceFor.set(p.slug, p.price ?? "");
+      }
     }
+
+    // An unresolvable link — deleted or slugless product — becomes "", i.e. no
+    // button, rather than a dead route.
+    const items = docs.map((doc) => {
+      const linked = slugFor.get(doc.linkedProductId || "") ?? "";
+      return {
+        ...publicGallery(doc),
+        linkedProductId: linked,
+        linkedProductPrice: linked
+          ? priceFor.get(doc.linkedProductId || "") ?? ""
+          : "",
+      };
+    });
 
     res.json({
       status: true,
-      data: docs.map((doc) => ({
-        ...publicGallery(doc),
-        linkedProductId: slugFor.get(doc.linkedProductId || "") ?? "",
-      })),
+      data: paginated(items, total, page, pageSize, uncategorized),
     });
   } catch (error) {
     fail(res, error);
@@ -527,6 +691,12 @@ export const confirmPublicSubscriber = async (req, res) => {
       { returnDocument: "after" }
     );
 
+    // The Resend segment is the real broadcast audience, so a confirmation has
+    // to put the address on it too — otherwise the row says "active" but the
+    // newsletter would never reach them. Fire-and-forget: the row is already
+    // saved and a provider hiccup must not fail a valid confirm.
+    if (!isTestAddress(confirmed.email)) addContactToSegment(confirmed.email);
+
     res.json({ status: true, data: { email: confirmed.email } });
   } catch (error) {
     fail(res, error);
@@ -558,6 +728,11 @@ export const unsubscribePublicSubscriber = async (req, res) => {
         message: "We couldn't find that subscription — you may already be off the list.",
       });
     }
+
+    // Mirror the DB status onto the Resend segment so an opted-out address stops
+    // being part of the broadcast audience. Fire-and-forget, same reasoning as
+    // the confirm path.
+    if (!isTestAddress(doc.email)) removeContactFromSegment(doc.email);
 
     res.json({ status: true, data: { email: doc.email } });
   } catch (error) {

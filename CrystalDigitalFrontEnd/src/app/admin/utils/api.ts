@@ -155,12 +155,15 @@ export const usersApi = {
 };
 
 // Manual newsletter: sends every queued product/gallery item to the Resend
-// broadcast segment. `sent: false` with reason "empty" means nothing was queued.
+// broadcast segment. `sent: false` with reason "empty" means nothing was queued,
+// "cooldown" means a newsletter already went out in the last 24h
+// (`nextAllowedAt` is when another becomes possible).
 export type NewsletterSendResult = {
   sent: boolean;
   count?: number;
   reason?: string;
   id?: string;
+  nextAllowedAt?: string;
 };
 
 export const newsletterApi = {

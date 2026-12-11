@@ -1,27 +1,28 @@
-import { useState } from "react";
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
 import { useSiteData } from "../components/layout/siteDataProvider";
-import { cdn } from "../utils/api";
+import { cdn, publicApi } from "../utils/api";
+import type { Paginated } from "../utils/api";
 import {
   ALL_FILTER,
   catLabel,
   categoryFilters,
-  inCategory,
 } from "../utils/categories";
 import { PublicGalleryItem } from "../types/Public";
 import { priceLabel } from "../utils/price";
 import { applyPageMeta } from "../utils/seo";
 import { Section } from "../components/pages/home/homeSection";
 import { CategoryPills } from "../components/ui/categoryPills";
+import { Pagination } from "../components/ui/pagination";
 import { X } from "lucide-react";
 import img7 from "../../../imports/image-7.webp";
 
 const PAGE_SIZE = 12;
 
-// Gallery grid with category pills and a lightbox; items can link to a
-// product's page via linkedProductId.
+// Gallery grid with category pills, a numbered pager and a lightbox; items can
+// link to a product's page via linkedProductId. The server pages/filters the
+// collection, so the browser only ever holds the current page of images.
 export function GalleryPage() {
   // SEO: per-route title/description replace the index.html defaults on mount.
   useEffect(() => {
@@ -31,30 +32,94 @@ export function GalleryPage() {
         "Browse finished crystal awards, trophies, plaques and engraved gifts — every piece designed in-house and made to order at Crystal Digital Art & Award House.",
     });
   }, []);
+
   const navigate = useNavigate();
-  const [filter, setFilter] = useState(ALL_FILTER);
+  const { categories } = useSiteData();
+  const [params, setParams] = useSearchParams();
   const [lightbox, setLightbox] = useState<PublicGalleryItem | null>(null);
-  const [shown, setShown] = useState(PAGE_SIZE);
-  const { gallery: galleryItems, categories, products } = useSiteData();
+  const [data, setData] = useState<Paginated<PublicGalleryItem> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
+  const filter = params.get("cat") || ALL_FILTER;
+
+  const updateParams = useCallback(
+    (next: Record<string, string | null>) => {
+      setParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          for (const [key, value] of Object.entries(next)) {
+            if (value === null || value === "") p.delete(key);
+            else p.set(key, value);
+          }
+          // Filter changes start over at page 1. An explicit page (from the
+          // stale-page clamp) is kept.
+          if (!("page" in next)) p.delete("page");
+          return p;
+        },
+        { replace: true }
+      );
+    },
+    [setParams]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    publicApi
+      .gallery({
+        page,
+        limit: PAGE_SIZE,
+        cat: filter === ALL_FILTER ? undefined : filter,
+      })
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setData({
+          items: [],
+          total: 0,
+          page,
+          pageSize: PAGE_SIZE,
+          totalPages: 0,
+          uncategorizedCount: 0,
+        });
+        setError(
+          err instanceof Error ? err.message : "Could not load the gallery."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [page, filter]);
+
+  // A stale ?page= (e.g. after a filter emptied the list) should snap back.
+  useEffect(() => {
+    if (data && data.totalPages > 0 && page > data.totalPages) {
+      updateParams({ page: String(data.totalPages) });
+    }
+  }, [data, page, updateParams]);
 
   // Same shared category list as the home page — the admin manages one list for
-  // products and gallery items, and this page used to keep a third hardcoded
-  // copy of it that had already drifted from the admin's.
-  const cats = categoryFilters(
-    categories,
-    galleryItems.filter((i) => !i.cat).length
-  );
-  const filtered = galleryItems.filter((i) => inCategory(i.cat, filter));
+  // products and gallery items.
+  const cats = categoryFilters(categories, data?.uncategorizedCount ?? 0);
+  const items = data?.items ?? [];
 
-  // Paint the gallery in batches like the product catalogue: a large collection
-  // all at once is a lot of images for the browser to decode and lay out.
-  const visibleItems = filtered.slice(0, shown);
-  const remaining = filtered.length - visibleItems.length;
-
-  // A freshly chosen filter starts back at the first batch.
-  useEffect(() => {
-    setShown(PAGE_SIZE);
-  }, [filter]);
+  const hrefFor = (target: number) => {
+    const next = new URLSearchParams(params);
+    if (target <= 1) next.delete("page");
+    else next.set("page", String(target));
+    const qs = next.toString();
+    return qs ? `?${qs}` : "";
+  };
 
   return (
     <div style={{ paddingTop: "80px" }}>
@@ -98,62 +163,63 @@ export function GalleryPage() {
         <CategoryPills
           filters={cats}
           active={filter}
-          onSelect={setFilter}
+          onSelect={(c) => updateParams({ cat: c === ALL_FILTER ? null : c })}
           className="mb-10"
         />
 
-        {/* Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {visibleItems.map((item, i) => (
-            <div
-              key={`${item.label}-${i}`}
-              className="group relative rounded-2xl overflow-hidden cursor-pointer shadow-md hover:shadow-xl transition-all duration-300 hover:-translate-y-1"
-              style={{
-                background: "#F8FAFC",
-                aspectRatio: "4/3",
-              }}
-              onClick={() => setLightbox(item)}
-            >
-              <ImageWithFallback
-                src={cdn(item.img, 600)}
-                alt={item.label}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
+        {error ? (
+          <div className="py-20 text-center">
+            <p className="text-red-500 text-sm">{error}</p>
+          </div>
+        ) : !loading && items.length === 0 ? (
+          <div className="py-20 text-center text-gray-500 text-sm">
+            No gallery pieces in this category yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {items.map((item, i) => (
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4"
+                key={`${item.label}-${i}`}
+                className="group relative rounded-2xl overflow-hidden cursor-pointer shadow-md hover:shadow-xl transition-all duration-300 hover:-translate-y-1"
                 style={{
-                  background:
-                    "linear-gradient(to top, rgba(15,23,42,0.85), transparent)",
+                  background: "#F8FAFC",
+                  aspectRatio: "4/3",
                 }}
+                onClick={() => setLightbox(item)}
               >
-                <span
-                  className="tag-pill text-xs font-bold tracking-wide mb-1"
-                  style={{ color: "#D4AF37" }}
+                <ImageWithFallback
+                  src={cdn(item.img, 600)}
+                  alt={item.label}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div
+                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4"
+                  style={{
+                    background:
+                      "linear-gradient(to top, rgba(15,23,42,0.85), transparent)",
+                  }}
                 >
-                  {catLabel(item.cat)}
-                </span>
-                <span className="card-title text-sm font-semibold text-white">
-                  {item.label}
-                </span>
+                  <span
+                    className="tag-pill text-xs font-bold tracking-wide mb-1"
+                    style={{ color: "#D4AF37" }}
+                  >
+                    {catLabel(item.cat)}
+                  </span>
+                  <span className="card-title text-sm font-semibold text-white">
+                    {item.label}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-
-        {remaining > 0 && (
-          <div className="flex justify-center mt-12">
-            <button
-              onClick={() => setShown((n) => n + PAGE_SIZE)}
-              className="px-7 py-3 rounded-xl text-sm font-semibold text-white transition-all hover:scale-105 hover:shadow-lg active:scale-95"
-              style={{
-                background: "linear-gradient(135deg, #2563EB, #1D4ED8)",
-                fontFamily: "Poppins, sans-serif",
-              }}
-            >
-              Load More ({remaining} remaining)
-            </button>
+            ))}
           </div>
         )}
+
+        <Pagination
+          page={page}
+          totalPages={data?.totalPages ?? 0}
+          hrefFor={hrefFor}
+          className="mt-12"
+        />
       </Section>
 
       {/* Lightbox */}
@@ -187,42 +253,30 @@ export function GalleryPage() {
                   >
                     {lightbox.label}
                   </div>
-                  {(() => {
-                    const linked = products.find(
-                      (p) => p.id === lightbox.linkedProductId,
-                    );
-                    return linked ? (
-                      <div
-                        className="text-sm font-semibold mt-1"
-                        style={{ color: "#2563EB" }}
-                      >
-                        {priceLabel(linked.price)}
-                      </div>
-                    ) : null;
-                  })()}
+                  {lightbox.linkedProductPrice ? (
+                    <div
+                      className="text-sm font-semibold mt-1"
+                      style={{ color: "#2563EB" }}
+                    >
+                      {priceLabel(lightbox.linkedProductPrice)}
+                    </div>
+                  ) : null}
                 </div>
-                {lightbox.linkedProductId &&
-                  (() => {
-                    const linked = products.find(
-                      (p) => p.id === lightbox.linkedProductId,
-                    );
-                    return linked ? (
-                      <button
-                        onClick={() => {
-                          setLightbox(null);
-                          navigate(`/products/${linked.id}`);
-                        }}
-                        className="flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-all hover:scale-105 hover:shadow-md active:scale-95"
-                        style={{
-                          background:
-                            "linear-gradient(135deg, #2563EB, #1D4ED8)",
-                          fontFamily: "Poppins, sans-serif",
-                        }}
-                      >
-                        Open Product Page →
-                      </button>
-                    ) : null;
-                  })()}
+                {lightbox.linkedProductId ? (
+                  <button
+                    onClick={() => {
+                      setLightbox(null);
+                      navigate(`/products/${lightbox.linkedProductId}`);
+                    }}
+                    className="flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-all hover:scale-105 hover:shadow-md active:scale-95"
+                    style={{
+                      background: "linear-gradient(135deg, #2563EB, #1D4ED8)",
+                      fontFamily: "Poppins, sans-serif",
+                    }}
+                  >
+                    Open Product Page →
+                  </button>
+                ) : null}
               </div>
             </div>
             <button

@@ -13,8 +13,10 @@ import { signResetToken } from "./resetTokens.js";
 //   - confirmation to whoever submits a quote or the contact form
 //   - newsletter double opt-in confirmation (part of the newsletter system)
 // Owner alerts (new-enquiry/form-fill notices), per-quote status emails, and the
-// per-product newsletter blast were removed. New-product announcements will go
-// out through Resend Broadcasts, which manages its own audience + unsubscribe.
+// per-product newsletter blast were removed. New-product announcements go out
+// through Resend Broadcasts; the broadcast segment's membership is kept in sync
+// by the confirm/unsubscribe handlers (see addContactToSegment /
+// removeContactFromSegment in mailer.js).
 //
 // Everything is escaped: these bodies carry customer-supplied name/message text
 // and are rendered as HTML by the mail client.
@@ -51,7 +53,11 @@ const business = async () => {
   }
 };
 
-const layout = (heading, inner, business) => `<!doctype html>
+// The 4th argument, when supplied, renders an "Unsubscribe" link in the footer.
+// Newsletter mail passes Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder (it
+// is swapped per recipient at send time); our own mail passes a signed link to
+// /unsubscribe. Transactional mail (quotes, password reset) omits it.
+const layout = (heading, inner, business, unsubscribeHref) => `<!doctype html>
 <html>
   <body style="margin:0;padding:0;background:#F1F5F9;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1F2937;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F5F9;padding:24px 0;">
@@ -70,6 +76,7 @@ const layout = (heading, inner, business) => `<!doctype html>
             ${business.phone ? esc(business.phone) : ""}
             ${business.address ? `<br />${esc(business.address)}` : ""}
             ${business.hours ? `<br />${esc(business.hours)}` : ""}
+            ${unsubscribeHref ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid #E5E7EB;">You are receiving this email because you subscribed to updates from ${esc(business.name)}. <a href="${esc(unsubscribeHref)}" style="color:#6B7280;text-decoration:underline;">Unsubscribe</a></div>` : ""}
           </td></tr>
         </table>
       </td></tr>
@@ -219,6 +226,13 @@ export const notifySubscriberOfConfirmation = async (subscriber) => {
     return { sent: false, reason: "no_token_secret" };
   }
 
+  // So the recipient can opt out straight from this email, not only from a
+  // future newsletter. Same signed-token scheme the /unsubscribe page POSTs.
+  const unsubscribeToken = signSubscriberToken(subscriber.email, "unsubscribe");
+  const unsubscribeHref = unsubscribeToken
+    ? siteLink(`/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`)
+    : "";
+
   const info = await business();
   const href = siteLink(`/subscribe/confirm?token=${encodeURIComponent(token)}`);
 
@@ -233,7 +247,8 @@ export const notifySubscriberOfConfirmation = async (subscriber) => {
        If you did not request this, ignore this email — the address will not be
        added to any list.
      </p>`,
-    info
+    info,
+    unsubscribeHref
   );
 
   return sendMail({
@@ -272,9 +287,11 @@ const newsletterCard = (item) => {
 
 /**
  * Manual newsletter: every product/gallery item queued since the last send, to
- * the Resend broadcast segment (active subscribers). Resend owns the audience and
- * the unsubscribe link, so this builds the body once and hands it over in a
- * single broadcast rather than looping per recipient.
+ * the Resend broadcast segment (active subscribers). The body must carry
+ * Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder — it is the only thing that
+ * makes Resend swap in a per-recipient opt-out link, and Resend marks the contact
+ * unsubscribed (so future broadcasts skip them) when it is clicked. Without the
+ * tag an API/HTML broadcast goes out with no unsubscribe link at all.
  *
  * Returns { sent, id } or { sent: false, reason } — never throws.
  */
@@ -295,7 +312,8 @@ export const notifySubscribersOfNewsletter = async (items) => {
     "New from Crystal Digital",
     `<p style="margin:0;font-size:14px;line-height:1.6;color:#4B5563;">${esc(intro)}</p>
      ${cards}`,
-    info
+    info,
+    "{{{RESEND_UNSUBSCRIBE_URL}}}"
   );
 
   const previewText =

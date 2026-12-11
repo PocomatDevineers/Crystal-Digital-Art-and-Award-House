@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useSiteData } from "../components/layout/siteDataProvider";
-import { cdn } from "../utils/api";
+import { cdn, publicApi } from "../utils/api";
+import type { Product } from "../types/Product";
 import { catLabel } from "../utils/categories";
 import { priceLabel } from "../utils/price";
 import { useInView } from "../../client/hooks/useInView";
@@ -17,8 +17,39 @@ export function ProductDetailPage() {
   const navigate = useNavigate();
   const { productId } = useParams<{ productId: string }>();
 
-  const { products, loading } = useSiteData();
-  const product = products.find((item) => item.id === productId);
+  // Fetched by slug rather than found in a preloaded catalogue: the listing
+  // pages are now server-paginated, so the full product list is no longer held
+  // in memory. Asking for one product also makes a direct/shared link work.
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!productId) {
+      setProduct(null);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setProduct(null);
+
+    publicApi
+      .product(productId)
+      .then((p) => {
+        if (!cancelled) setProduct(p);
+      })
+      .catch(() => {
+        if (!cancelled) setProduct(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productId]);
 
   // SEO: each product gets its own title/description once the row loads, so a
   // product page is a distinct, findable URL rather than a titled "not found".

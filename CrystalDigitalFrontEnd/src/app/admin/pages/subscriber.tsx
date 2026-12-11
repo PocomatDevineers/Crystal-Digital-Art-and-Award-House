@@ -266,6 +266,9 @@ export function AdminSubscribers() {
                   <span className="font-semibold text-gray-800">{activeSubscriberCount}</span>{" "}
                   confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"}. The queue is cleared afterward.
                 </p>
+                <p className="text-xs text-gray-400 mt-2">
+                  Only one newsletter can be sent every 24 hours.
+                </p>
               </div>
             </div>
             <div className="flex gap-3 justify-end">

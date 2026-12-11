@@ -1,9 +1,11 @@
 import type {
+  PublicGalleryItem,
   QuoteSubmission,
   SubscriberAck,
   SubscriberResult,
   SubscriberSubmission,
 } from "../types/Public";
+import type { Product } from "../types/Product";
 
 // "Where is the API?" — the public site's only HTTP access point. VITE_API_BASE
 // is baked in at build time; the empty default means "same origin", served by
@@ -79,6 +81,42 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const get = <T>(path: string) => request<T>(path);
 
+// A page of a server-paginated list (products, gallery). `uncategorizedCount` is
+// the site-wide count behind the "Uncategorized" pill, so the pill knows whether
+// to appear without the browser holding the whole collection.
+export type Paginated<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  uncategorizedCount: number;
+};
+
+const query = (params: Record<string, string | number | undefined>) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
+};
+
+type ProductQuery = {
+  page?: number;
+  limit?: number;
+  cat?: string;
+  sort?: string;
+  q?: string;
+};
+
+type GalleryQuery = {
+  page?: number;
+  limit?: number;
+  cat?: string;
+};
+
 const post = <T>(path: string, body: unknown) =>
   request<T>(path, {
     method: "POST",
@@ -95,9 +133,13 @@ const postForm = <T>(path: string, form: FormData) =>
 // The public read/write surface behind GET /api/* and POST /api/quotes,
 // /api/subscribers(+confirm/unsubscribe). Components never fetch() directly.
 export const publicApi = {
-  products: <T>() => get<T>("/products"),
+  products: (params: ProductQuery = {}) =>
+    get<Paginated<Product>>(`/products${query(params)}`),
+  product: (slug: string) =>
+    get<Product>(`/products/${encodeURIComponent(slug)}`),
   categories: <T>() => get<T>("/categories"),
-  gallery: <T>() => get<T>("/gallery"),
+  gallery: (params: GalleryQuery = {}) =>
+    get<Paginated<PublicGalleryItem>>(`/gallery${query(params)}`),
   testimonials: <T>() => get<T>("/testimonials"),
   settings: <T>() => get<T>("/settings"),
   // Sent as multipart so the artwork rides along with the text fields in one

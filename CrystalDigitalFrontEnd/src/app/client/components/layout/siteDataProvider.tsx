@@ -1,23 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { Product } from "../../types/Product";
-import {
-  PublicCategory,
-  PublicGalleryItem,
-  PublicSettings,
-  PublicTestimonial,
-} from "../../types/Public";
+import { PublicCategory, PublicSettings, PublicTestimonial } from "../../types/Public";
 import { SITE_DEFAULTS, withSettingsDefaults } from "../../data/siteDefaults";
 import { publicApi } from "../../utils/api";
 
 type SiteContextValue = {
-  products: Product[];
   /**
    * The shared product/gallery category list, admin-managed. Every filter pill
    * on the site is derived from this, so it is the one place a new category has
    * to reach to show up.
    */
   categories: PublicCategory[];
-  gallery: PublicGalleryItem[];
   testimonials: PublicTestimonial[];
   /** Always populated — blank fields fall back to SITE_DEFAULTS. */
   settings: PublicSettings;
@@ -27,13 +19,12 @@ type SiteContextValue = {
 
 const SiteContext = createContext<SiteContextValue | undefined>(undefined);
 
-// Fetches the public content (products, categories, gallery, testimonials,
-// settings) once and holds it above the routed pages. Sits above Layout, so
-// navigating between pages never refetches.
+// Fetches the small, shared content (categories, testimonials, settings) once and
+// holds it above the routed pages. Products and gallery are NOT loaded here any
+// more: they are large and paginated, so each listing page fetches its own page
+// from the API instead of everybody downloading the whole catalogue on boot.
 export function SiteDataProvider({ children }: { children: React.ReactNode }) {
-  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<PublicCategory[]>([]);
-  const [gallery, setGallery] = useState<PublicGalleryItem[]>([]);
   const [testimonials, setTestimonials] = useState<PublicTestimonial[]>([]);
   const [settings, setSettings] = useState<PublicSettings>(SITE_DEFAULTS);
   const [loading, setLoading] = useState(true);
@@ -43,17 +34,13 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     Promise.all([
-      publicApi.products<Product[]>(),
       publicApi.categories<PublicCategory[]>(),
-      publicApi.gallery<PublicGalleryItem[]>(),
       publicApi.testimonials<PublicTestimonial[]>(),
       publicApi.settings<PublicSettings | null>(),
     ])
-      .then(([p, c, g, t, s]) => {
+      .then(([c, t, s]) => {
         if (cancelled) return;
-        setProducts(p);
         setCategories(c);
-        setGallery(g);
         setTestimonials(t);
         setSettings(withSettingsDefaults(s));
       })
@@ -76,15 +63,7 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SiteContext.Provider
-      value={{
-        products,
-        categories,
-        gallery,
-        testimonials,
-        settings,
-        loading,
-        error,
-      }}
+      value={{ categories, testimonials, settings, loading, error }}
     >
       {children}
     </SiteContext.Provider>

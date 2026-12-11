@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getPublicProducts,
+  getPublicProduct,
   getPublicGallery,
   getPublicTestimonials,
   getPublicSettings,
@@ -20,12 +21,14 @@ export const PublicRoute = express.Router();
 
 // Unauthenticated reads — no guard beyond the router being public:
 //
-//   products      published rows only (slug != "")
+//   products      published rows only (slug != ""), paginated/filtered/sorted
 //   categories    in the admin's display order
-//   gallery
+//   gallery       paginated/filtered
 //   testimonials
 //   settings      the business details the site copy is built from
 PublicRoute.get("/products", getPublicProducts);
+// Single product by slug; must come after /products but is a distinct path.
+PublicRoute.get("/products/:slug", getPublicProduct);
 PublicRoute.get("/categories", getPublicCategories);
 PublicRoute.get("/gallery", getPublicGallery);
 PublicRoute.get("/testimonials", getPublicTestimonials);

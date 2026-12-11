@@ -348,6 +348,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         );
       } else if (result.reason === "empty") {
         toast.info("Nothing new to announce yet — add a product or gallery piece first.");
+      } else if (result.reason === "cooldown") {
+        const next = result.nextAllowedAt ? new Date(result.nextAllowedAt) : null;
+        toast.info(
+          next
+            ? `A newsletter already went out today. You can send another after ${next.toLocaleString()}.`
+            : "A newsletter already went out today. Only one send is allowed every 24 hours."
+        );
       }
       return result;
     });

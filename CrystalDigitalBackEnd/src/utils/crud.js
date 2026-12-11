@@ -139,6 +139,13 @@ export const deleteOne = (Model, options = {}) => async (req, res) => {
       await releaseImage(doc, options.imageField);
     }
 
+    // Optional cleanup that needs the deleted document (e.g. removing a
+    // subscriber from the Resend audience). Runs after the row is gone; a
+    // handler that never throws (see mailer.js) cannot turn this into a 500.
+    if (typeof options.afterDelete === "function") {
+      await options.afterDelete(doc);
+    }
+
     res.json({ status: true, message: "Deleted" });
   } catch (error) {
     fail(res, error);

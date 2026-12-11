@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, PackageSearch, Search } from "lucide-react";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
@@ -6,11 +6,14 @@ import { useSiteData } from "../components/layout/siteDataProvider";
 import { ProductCard } from "../components/pages/Product/productCard";
 import { Section } from "../components/pages/home/homeSection";
 import { CategoryPills } from "../components/ui/categoryPills";
+import { Pagination } from "../components/ui/pagination";
 import {
   ALL_FILTER,
   categoryFilters,
-  inCategory,
 } from "../utils/categories";
+import { publicApi } from "../utils/api";
+import type { Paginated } from "../utils/api";
+import type { Product } from "../types/Product";
 import { applyPageMeta } from "../utils/seo";
 import { useInView } from "../hooks/useInView";
 import banner from "../../../imports/image-6.webp";
@@ -26,9 +29,9 @@ const SORTS = [
 type SortValue = (typeof SORTS)[number]["value"];
 
 // The full product catalogue: category pills, a search box, a sort control and
-// a "Load more" button. Filter and sort live in the URL, so a filtered view is
-// shareable and survives reload/back. Everything is filtered client-side from
-// the one fetch the SiteDataProvider already made.
+// a numbered pager. Every listing parameter (page, category, sort, search) lives
+// in the URL so a view is shareable and survives reload/back. The server does the
+// filtering/sorting/paging — the browser only ever receives the current page.
 export function ProductsPage() {
   // SEO: per-route title/description replace the index.html defaults on mount.
   useEffect(() => {
@@ -39,51 +42,118 @@ export function ProductsPage() {
     });
   }, []);
 
-  const { products, categories, loading } = useSiteData();
+  const { categories } = useSiteData();
   const [params, setParams] = useSearchParams();
   const { ref, visible } = useInView();
 
+  const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const activeCat = params.get("cat") || ALL_FILTER;
-  const sort = (params.get("sort") as SortValue) || "newest";
-  const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(PAGE_SIZE);
+  const sortParam = params.get("sort");
+  const sort: SortValue = SORTS.some((s) => s.value === sortParam)
+    ? (sortParam as SortValue)
+    : "newest";
+  const query = params.get("q") ?? "";
 
-  // Returning to the top of a freshly filtered list is expected; clicking
-  // "Load more" keeps the scroll position on its own.
+  const [searchInput, setSearchInput] = useState(query);
+  const [data, setData] = useState<Paginated<Product> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Any change to a filter/sort/search returns to page 1. Page navigation itself
+  // goes through the Pagination links, not this helper.
+  const updateParams = useCallback(
+    (next: Record<string, string | null>) => {
+      setParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          for (const [key, value] of Object.entries(next)) {
+            if (value === null || value === "") p.delete(key);
+            else p.set(key, value);
+          }
+          // Filter/sort/search changes start over at page 1. An explicit page
+          // (from the stale-page clamp) is kept.
+          if (!("page" in next)) p.delete("page");
+          return p;
+        },
+        { replace: true }
+      );
+    },
+    [setParams]
+  );
+
+  // Keep the text input in step with the URL when the user uses back/forward.
   useEffect(() => {
-    setShown(PAGE_SIZE);
-  }, [activeCat, sort, query]);
+    setSearchInput(query);
+  }, [query]);
+
+  // Debounce typing into the ?q= parameter so each keystroke is not a request.
+  useEffect(() => {
+    if (searchInput === query) return;
+    const timer = setTimeout(() => updateParams({ q: searchInput }), 350);
+    return () => clearTimeout(timer);
+  }, [searchInput, query, updateParams]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    publicApi
+      .products({
+        page,
+        limit: PAGE_SIZE,
+        cat: activeCat === ALL_FILTER ? undefined : activeCat,
+        sort,
+        q: query.trim() || undefined,
+      })
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setData({
+          items: [],
+          total: 0,
+          page,
+          pageSize: PAGE_SIZE,
+          totalPages: 0,
+          uncategorizedCount: 0,
+        });
+        setError(
+          err instanceof Error ? err.message : "Could not load products."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [page, activeCat, sort, query]);
+
+  // A stale ?page= (e.g. after a filter emptied the list) should snap back.
+  useEffect(() => {
+    if (data && data.totalPages > 0 && page > data.totalPages) {
+      updateParams({ page: String(data.totalPages) });
+    }
+  }, [data, page, updateParams]);
 
   const filters = categoryFilters(
     categories,
-    products.filter((p) => !p.cat).length
+    data?.uncategorizedCount ?? 0
   );
 
-  const searching = query.trim().toLowerCase();
-  const filtered = products.filter((p) => {
-    if (!inCategory(p.cat, activeCat)) return false;
-    if (!searching) return true;
-    return (
-      p.name.toLowerCase().includes(searching) ||
-      p.desc.toLowerCase().includes(searching)
-    );
-  });
-
-  const sorted = [...filtered].sort((a, b) => {
-    if (sort === "name-asc") return a.name.localeCompare(b.name);
-    if (sort === "name-desc") return b.name.localeCompare(a.name);
-    return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
-  });
-
-  const visibleItems = sorted.slice(0, shown);
-  const remaining = sorted.length - visibleItems.length;
-
-  function setParam(key: string, value: string, clear = false) {
+  const hrefFor = (target: number) => {
     const next = new URLSearchParams(params);
-    if (clear) next.delete(key);
-    else next.set(key, value);
-    setParams(next, { replace: true });
-  }
+    if (target <= 1) next.delete("page");
+    else next.set("page", String(target));
+    const qs = next.toString();
+    return qs ? `?${qs}` : "";
+  };
+
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
 
   return (
     <div style={{ paddingTop: "80px" }}>
@@ -124,7 +194,9 @@ export function ProductsPage() {
         <CategoryPills
           filters={filters}
           active={activeCat}
-          onSelect={(c) => setParam("cat", c, c === ALL_FILTER)}
+          onSelect={(c) =>
+            updateParams({ cat: c === ALL_FILTER ? null : c })
+          }
           className="mb-8"
         />
 
@@ -133,7 +205,7 @@ export function ProductsPage() {
           <p className="text-sm text-gray-500 order-2 lg:order-1">
             {loading
               ? "Loading products…"
-              : `${sorted.length} ${sorted.length === 1 ? "product" : "products"}`}
+              : `${total} ${total === 1 ? "product" : "products"}`}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 order-1 lg:order-2">
@@ -144,8 +216,8 @@ export function ProductsPage() {
               />
               <input
                 type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search products…"
                 aria-label="Search products"
                 className="w-full sm:w-64 pl-9 pr-4 py-2.5 rounded-xl text-sm border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
@@ -155,7 +227,11 @@ export function ProductsPage() {
             <div className="relative">
               <select
                 value={sort}
-                onChange={(e) => setParam("sort", e.target.value, e.target.value === "newest")}
+                onChange={(e) =>
+                  updateParams({
+                    sort: e.target.value === "newest" ? null : e.target.value,
+                  })
+                }
                 aria-label="Sort products"
                 className="w-full sm:w-auto appearance-none pl-4 pr-9 py-2.5 rounded-xl text-sm font-medium text-gray-700 border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
                 style={{ fontFamily: "Poppins, sans-serif" }}
@@ -176,7 +252,11 @@ export function ProductsPage() {
 
         {/* Grid */}
         <div ref={ref}>
-          {!loading && sorted.length === 0 ? (
+          {error ? (
+            <div className="py-20 text-center">
+              <p className="text-red-500 text-sm">{error}</p>
+            </div>
+          ) : !loading && items.length === 0 ? (
             <div className="py-20 text-center">
               <PackageSearch size={40} className="mx-auto mb-4 text-gray-300" />
               <p className="text-gray-500 text-sm">
@@ -187,26 +267,18 @@ export function ProductsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {visibleItems.map((p, i) => (
+              {items.map((p, i) => (
                 <ProductCard key={p.id} product={p} index={i} visible={visible} />
               ))}
             </div>
           )}
 
-          {remaining > 0 && (
-            <div className="flex justify-center mt-12">
-              <button
-                onClick={() => setShown((n) => n + PAGE_SIZE)}
-                className="px-7 py-3 rounded-xl text-sm font-semibold text-white transition-all hover:scale-105 hover:shadow-lg active:scale-95"
-                style={{
-                  background: "linear-gradient(135deg, #2563EB, #1D4ED8)",
-                  fontFamily: "Poppins, sans-serif",
-                }}
-              >
-                Load More ({remaining} remaining)
-              </button>
-            </div>
-          )}
+          <Pagination
+            page={page}
+            totalPages={data?.totalPages ?? 0}
+            hrefFor={hrefFor}
+            className="mt-12"
+          />
         </div>
       </Section>
     </div>

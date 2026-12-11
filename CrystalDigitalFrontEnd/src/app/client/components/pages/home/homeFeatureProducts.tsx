@@ -1,33 +1,69 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSiteData } from "../../layout/siteDataProvider";
-import {
-  ALL_FILTER,
-  categoryFilters,
-  inCategory,
-} from "../../../utils/categories";
+import { ALL_FILTER, categoryFilters } from "../../../utils/categories";
 import { useInView } from "../../../hooks/useInView";
 import { ProductCard } from "../Product/productCard";
 import { CategoryPills } from "../../ui/categoryPills";
+import { publicApi } from "../../../utils/api";
+import type { Paginated } from "../../../utils/api";
+import type { Product } from "../../../types/Product";
 
 const PAGE_SIZE = 6;
 
 // Home section showing a capped teaser of products from the DB: category pills
 // (collapsed when the list is long) and up to PAGE_SIZE cards of the selected
-// category, each linking to its /products/:slug page. The full catalogue lives
-// on /products (the section header's "View All Products" button) — this teaser
-// deliberately does not paginate the whole collection, so it stays a fixed size
-// no matter how many products exist.
+// category, each linking to its /products/:slug page. It asks the API for just
+// those few cards rather than downloading the whole catalogue — the full
+// paginated collection lives on /products (the header's "View All Products"
+// button).
 export function FeaturedProducts() {
   const { ref, visible } = useInView();
-  const { products: PRODUCTS, categories, loading } = useSiteData();
+  const { categories } = useSiteData();
   const [activeFilter, setActiveFilter] = useState(ALL_FILTER);
+  const [data, setData] = useState<Paginated<Product> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const filters = categoryFilters(
-    categories,
-    PRODUCTS.filter((p) => !p.cat).length
-  );
-  const filtered = PRODUCTS.filter((p) => inCategory(p.cat, activeFilter));
-  const shown = filtered.slice(0, PAGE_SIZE);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    publicApi
+      .products({
+        page: 1,
+        limit: PAGE_SIZE,
+        sort: "newest",
+        cat: activeFilter === ALL_FILTER ? undefined : activeFilter,
+      })
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setData({
+          items: [],
+          total: 0,
+          page: 1,
+          pageSize: PAGE_SIZE,
+          totalPages: 0,
+          uncategorizedCount: 0,
+        });
+        setError(
+          err instanceof Error ? err.message : "Could not load products."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFilter]);
+
+  const filters = categoryFilters(categories, data?.uncategorizedCount ?? 0);
+  const shown = data?.items ?? [];
 
   return (
     <div ref={ref}>
@@ -40,7 +76,9 @@ export function FeaturedProducts() {
       />
 
       {/* Product grid — up to 6 cards, 3 columns × 2 rows */}
-      {loading ? (
+      {error ? (
+        <p className="text-center text-sm text-red-500 py-16">{error}</p>
+      ) : loading ? (
         <p className="text-center text-sm text-gray-400 py-16">
           Loading products…
         </p>
@@ -52,7 +90,7 @@ export function FeaturedProducts() {
             ))}
           </div>
 
-          {filtered.length === 0 && (
+          {shown.length === 0 && (
             <div className="text-center py-16 text-gray-700 text-base">
               No products in this category yet.
             </div>

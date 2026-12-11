@@ -129,3 +129,134 @@ export const sendBroadcast = async ({ subject, html, previewText }) => {
     return { sent: false, reason: error.message };
   }
 };
+
+// ── Contact sync (segment membership) ────────────────────────────────────────
+//
+// Broadcasts go to a Resend segment, so the segment is the actual mailing list:
+// a confirmed subscriber who is not a contact IN the segment would never receive
+// a newsletter, and an unsubscribe that only touched Mongo would leave Resend
+// still mailing an address the site has opted out. These two helpers keep the
+// provider in step with the database.
+//
+// Both are idempotent and never throw. The Mongo row is the source of truth and
+// the confirm/unsubscribe request must not fail just because Resend had a bad
+// minute — failures are logged and the caller carries on.
+
+const contactSync = (error, action, email) => {
+  if (error) {
+    console.error(`[mailer] ${action} "${email}" failed:`, error.message);
+    return { synced: false, reason: error.message || "sync_failed" };
+  }
+  return { synced: true };
+};
+
+// Add (or re-activate) a contact in the broadcast segment. Called on confirm.
+export const addContactToSegment = async (email) => {
+  const mailer = getClient();
+
+  if (!mailer) {
+    console.warn(`[mailer] RESEND_API_KEY is not set — "${email}" was NOT added to the segment`);
+    return { synced: false, reason: "not_configured" };
+  }
+
+  const segment = segmentId();
+
+  if (!segment) {
+    console.warn(`[mailer] RESEND_SEGMENT_ID is not set — "${email}" was NOT added to the segment`);
+    return { synced: false, reason: "no_segment" };
+  }
+
+  try {
+    // Create and place in the segment in one call. A brand-new address succeeds
+    // here; an address that already exists (re-subscribe, or a repeat confirm)
+    // returns an error, so fall through to the idempotent update/add path.
+    const { error } = await mailer.contacts.create({
+      email,
+      unsubscribed: false,
+      segments: [{ id: segment }],
+    });
+
+    if (!error) {
+      console.log(`[mailer] contact "${email}" added to the segment`);
+      return { synced: true };
+    }
+
+    const updated = await mailer.contacts.update({ email, unsubscribed: false });
+    if (updated.error) return contactSync(updated.error, "re-activate contact", email);
+
+    const added = await mailer.contacts.segments.add({ email, segmentId: segment });
+    // Already in the segment is the desired end state, not a failure.
+    if (added.error && !/already|exists/i.test(added.error.message ?? "")) {
+      return contactSync(added.error, "add contact to segment", email);
+    }
+
+    console.log(`[mailer] contact "${email}" is in the segment`);
+    return { synced: true };
+  } catch (error) {
+    console.error(`[mailer] adding contact "${email}" threw:`, error);
+    return { synced: false, reason: error.message };
+  }
+};
+
+// Delete a contact from Resend entirely. Called when an admin hard-deletes a
+// subscriber row: unlike an unsubscribe (which just flips status and drops the
+// segment membership), the database row is gone, so keeping the Resend contact
+// around would leave the address on the provider with no matching record.
+export const deleteContact = async (email) => {
+  const mailer = getClient();
+
+  if (!mailer) {
+    console.warn(`[mailer] RESEND_API_KEY is not set — contact "${email}" was NOT deleted`);
+    return { synced: false, reason: "not_configured" };
+  }
+
+  try {
+    const { error } = await mailer.contacts.remove({ email });
+
+    // Already absent is the desired end state.
+    if (error && !/not found|not exist|no longer|unknown/i.test(error.message ?? "")) {
+      return contactSync(error, "delete contact", email);
+    }
+
+    console.log(`[mailer] contact "${email}" deleted`);
+    return { synced: true };
+  } catch (error) {
+    console.error(`[mailer] deleting contact "${email}" threw:`, error);
+    return { synced: false, reason: error.message };
+  }
+};
+
+// Take a contact out of the broadcast segment. Called on unsubscribe. The
+// contact record is kept (not deleted) so a later re-subscribe re-adds the same
+// address without losing its history.
+export const removeContactFromSegment = async (email) => {
+  const mailer = getClient();
+
+  if (!mailer) {
+    console.warn(`[mailer] RESEND_API_KEY is not set — "${email}" was NOT removed from the segment`);
+    return { synced: false, reason: "not_configured" };
+  }
+
+  const segment = segmentId();
+
+  if (!segment) {
+    console.warn(`[mailer] RESEND_SEGMENT_ID is not set — "${email}" was NOT removed from the segment`);
+    return { synced: false, reason: "no_segment" };
+  }
+
+  try {
+    const { error } = await mailer.contacts.segments.remove({ email, segmentId: segment });
+
+    // Not being in the segment (or not being a contact at all) is exactly the
+    // state an unsubscribe wants, so treat "not found" as success.
+    if (error && !/not found|not exist|no longer|unknown/i.test(error.message ?? "")) {
+      return contactSync(error, "remove contact from segment", email);
+    }
+
+    console.log(`[mailer] contact "${email}" removed from the segment`);
+    return { synced: true };
+  } catch (error) {
+    console.error(`[mailer] removing contact "${email}" threw:`, error);
+    return { synced: false, reason: error.message };
+  }
+};

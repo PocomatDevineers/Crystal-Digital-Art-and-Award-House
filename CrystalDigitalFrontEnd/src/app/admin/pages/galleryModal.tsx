@@ -7,18 +7,20 @@ import { ImageUploadField } from "../components/ui/imageUploadField";
 import { Input } from "../components/ui/input";
 import { Modal } from "../components/ui/modal";
 import { useAdmin } from "../components/layout/adminProvider";
-import { Image, Pencil, Plus, Search, Trash2, AlertCircle } from "lucide-react";
+import { Image, Pencil, Plus, Search, Trash2, AlertCircle, Loader2 } from "lucide-react";
 
 function GalleryModal({
   initial,
   onSave,
   onClose,
   products,
+  saving,
 }: {
   initial?: GalleryItem;
-  onSave: (g: Omit<GalleryItem, "id">) => void;
+  onSave: (g: Omit<GalleryItem, "id">) => Promise<void> | void;
   onClose: () => void;
   products: AdminProduct[];
+  saving: boolean;
 }) {
   const [form, setForm] = useState<Omit<GalleryItem, "id">>(
     initial
@@ -70,13 +72,15 @@ function GalleryModal({
         </div>
 
         <div className="flex justify-end gap-3 pt-2">
-          <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">Cancel</button>
+          <button onClick={onClose} disabled={saving} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
           <button
-            onClick={() => { if (form.label) onSave({ ...form, imageFile }); }}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg"
+            onClick={() => { if (!saving && form.label) void onSave({ ...form, imageFile }); }}
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center gap-2"
             style={{ background: "linear-gradient(135deg, #2563EB, #1D4ED8)" }}
           >
-            {initial ? "Save Changes" : "Add Item"}
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {saving ? (initial ? "Saving..." : "Adding...") : (initial ? "Save Changes" : "Add Item")}
           </button>
         </div>
       </div>
@@ -89,7 +93,9 @@ export function AdminGallery() {
   const { gallery, categories, createGalleryItem, updateGalleryItem, deleteGalleryItem, products, error, clearError } = useAdmin();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<GalleryItem | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [deleting, setDeleting] = useState<GalleryItem | null>(null);
+  const [saving, setSaving] = useState(false);
   const [catFilter, setCatFilter] = useState("All");
   const [search, setSearch] = useState("");
 
@@ -107,6 +113,8 @@ export function AdminGallery() {
   );
 
   async function handleSave(data: Omit<GalleryItem, "id">) {
+    if (saving) return;
+    setSaving(true);
     try {
       if (editing) {
         await updateGalleryItem(editing.id, data);
@@ -116,15 +124,20 @@ export function AdminGallery() {
       setShowModal(false);
       setEditing(null);
     } catch {
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleDelete() {
-    if (!deleting) return;
+    if (!deleting || deletingBusy) return;
+    setDeletingBusy(true);
     try {
       await deleteGalleryItem(deleting.id);
       setDeleting(null);
     } catch {
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -220,10 +233,10 @@ export function AdminGallery() {
       )}
 
       {showModal && (
-        <GalleryModal initial={editing ?? undefined} onSave={handleSave} onClose={() => { setShowModal(false); setEditing(null); }} products={products} />
+        <GalleryModal initial={editing ?? undefined} onSave={handleSave} saving={saving} onClose={() => { if (saving) return; setShowModal(false); setEditing(null); }} products={products} />
       )}
       {deleting && (
-        <ConfirmModal message={`Delete "${deleting.label}" from gallery?`} onConfirm={handleDelete} onCancel={() => setDeleting(null)} />
+        <ConfirmModal message={`Delete "${deleting.label}" from gallery?`} onConfirm={handleDelete} onCancel={() => { if (deletingBusy) return; setDeleting(null); }} busy={deletingBusy} />
       )}
     </div>
   );

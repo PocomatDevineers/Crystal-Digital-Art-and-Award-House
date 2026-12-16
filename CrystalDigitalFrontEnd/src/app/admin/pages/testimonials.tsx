@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Testimonial } from "../types/interface/testimonials/testimonials";
-import { Pencil, Plus, Star, Trash2, AlertCircle } from "lucide-react";
+import { Pencil, Plus, Star, Trash2, AlertCircle, Loader2 } from "lucide-react";
 import { ConfirmModal } from "../components/ui/confirmModal";
 import { Input } from "../components/ui/input";
 import { Modal } from "../components/ui/modal";
@@ -11,10 +11,12 @@ function TestimonialModal({
   initial,
   onSave,
   onClose,
+  saving,
 }: {
   initial?: Testimonial;
-  onSave: (t: Omit<Testimonial, "id">) => void;
+  onSave: (t: Omit<Testimonial, "id">) => Promise<void> | void;
   onClose: () => void;
+  saving: boolean;
 }) {
   const [form, setForm] = useState<Omit<Testimonial, "id">>(
     initial ? { name: initial.name, company: initial.company, text: initial.text, rating: initial.rating }
@@ -40,13 +42,15 @@ function TestimonialModal({
           </div>
         </div>
         <div className="flex justify-end gap-3 pt-2">
-          <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">Cancel</button>
+          <button onClick={onClose} disabled={saving} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
           <button
-            onClick={() => { if (form.name && form.text) onSave(form); }}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg"
+            onClick={() => { if (!saving && form.name && form.text) void onSave(form); }}
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center gap-2"
             style={{ background: "linear-gradient(135deg, #2563EB, #1D4ED8)" }}
           >
-            {initial ? "Save Changes" : "Add Testimonial"}
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {saving ? (initial ? "Saving..." : "Adding...") : (initial ? "Save Changes" : "Add Testimonial")}
           </button>
         </div>
       </div>
@@ -59,9 +63,13 @@ export function AdminTestimonials() {
   const { testimonials, createTestimonial, updateTestimonial, deleteTestimonial, error, clearError } = useAdmin();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Testimonial | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [deleting, setDeleting] = useState<Testimonial | null>(null);
+  const [saving, setSaving] = useState(false);
 
   async function handleSave(data: Omit<Testimonial, "id">) {
+    if (saving) return;
+    setSaving(true);
     try {
       if (editing) {
         await updateTestimonial(editing.id, data);
@@ -71,15 +79,20 @@ export function AdminTestimonials() {
       setShowModal(false);
       setEditing(null);
     } catch {
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleDelete() {
-    if (!deleting) return;
+    if (!deleting || deletingBusy) return;
+    setDeletingBusy(true);
     try {
       await deleteTestimonial(deleting.id);
       setDeleting(null);
     } catch {
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -144,10 +157,10 @@ export function AdminTestimonials() {
       </div>
 
       {showModal && (
-        <TestimonialModal initial={editing ?? undefined} onSave={handleSave} onClose={() => { setShowModal(false); setEditing(null); }} />
+        <TestimonialModal initial={editing ?? undefined} onSave={handleSave} saving={saving} onClose={() => { if (saving) return; setShowModal(false); setEditing(null); }} />
       )}
       {deleting && (
-        <ConfirmModal message={`Delete testimonial from "${deleting.name}"?`} onConfirm={handleDelete} onCancel={() => setDeleting(null)} />
+        <ConfirmModal message={`Delete testimonial from "${deleting.name}"?`} onConfirm={handleDelete} onCancel={() => { if (deletingBusy) return; setDeleting(null); }} busy={deletingBusy} />
       )}
     </div>
   );

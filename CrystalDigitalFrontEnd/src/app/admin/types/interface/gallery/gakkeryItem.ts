@@ -4,5 +4,6 @@ export interface GalleryItem {
   cat: string;
   imgUrl: string;
   imgPublicId?: string;
+  imageFile?: File | null;
   linkedProductId?: string;
 }

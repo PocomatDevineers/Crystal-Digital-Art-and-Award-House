@@ -19,4 +19,5 @@ export interface AdminProduct {
   sizes: string[];
   imgUrl: string;
   imgPublicId?: string;
+  imageFile?: File | null;
 }

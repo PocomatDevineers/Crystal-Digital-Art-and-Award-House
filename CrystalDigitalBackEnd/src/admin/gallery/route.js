@@ -1,4 +1,5 @@
 import express from "express";
+import { singleImage, uploadErrorHandler } from "../../middleware/imageUpload.js";
 import {
   createGalleryItem,
   deleteGalleryItem,
@@ -9,8 +10,6 @@ import {
 export const GalleryRoute = express.Router();
 
 GalleryRoute.get("/", getGallery);
-GalleryRoute.post("/", createGalleryItem);
-// Replace (the previous asset is destroyed when imgPublicId changes) and
-// delete (the item's image is destroyed too) — both via crud.js's { withImages }.
-GalleryRoute.put("/:id", updateGalleryItem);
+GalleryRoute.post("/", singleImage("image"), createGalleryItem, uploadErrorHandler);
+GalleryRoute.put("/:id", singleImage("image"), updateGalleryItem, uploadErrorHandler);
 GalleryRoute.delete("/:id", deleteGalleryItem);

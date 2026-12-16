@@ -1,4 +1,4 @@
-import { deleteImage } from "../claudinery/claudineryService.js";
+import { deleteImage, uploadImage } from "../claudinery/claudineryService.js";
 
 // Every response in this project is built through mapDoc: strip Mongo's `_id`
 // and `__v`, expose the document under `id`, so the TypeScript shapes on the
@@ -11,6 +11,42 @@ export const mapDoc = (doc) => {
 // Checked before any findById: a junk id would otherwise surface as a Mongoose
 // CastError, and 404 is both the honest answer and the one that leaks nothing.
 export const isObjectId = (value) => /^[a-f\d]{24}$/i.test(String(value));
+
+export const readText = (value) => String(value ?? "");
+
+export const readBool = (value) => value === true || value === "true";
+
+export const readList = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return [];
+
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const readNumber = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
+
+export const safeImageUrl = (value) => {
+  const url = readText(value);
+  return /^(blob:|data:)/i.test(url) ? "" : url;
+};
+
+export const uploadRequestImage = async (req, folder) => {
+  if (!req.file) return null;
+
+  return uploadImage(req.file.buffer, {
+    folder,
+    filename: req.file.originalname,
+    mimetype: req.file.mimetype,
+  });
+};
 
 // The one error responder: a Mongoose ValidationError becomes a 400 carrying a
 // field → message map (`errors`) the admin modal renders next to each input,
@@ -115,6 +151,54 @@ export const updateOne = (Model, options = {}) => async (req, res) => {
 
     res.json({ status: true, data: mapDoc(doc) });
   } catch (error) {
+    fail(res, error, 400);
+  }
+};
+
+export const updateOneWithImage = (Model, options = {}) => async (req, res) => {
+  if (!isObjectId(req.params.id)) {
+    return res.status(404).json({ status: false, message: "Not found" });
+  }
+
+  let uploadedPublicId = "";
+
+  try {
+    const before = await Model.findById(req.params.id).lean();
+
+    if (!before) {
+      return res.status(404).json({ status: false, message: "Not found" });
+    }
+
+    const body = options.parseBody ? options.parseBody(req.body || {}) : { ...req.body };
+
+    if (options.validate && !options.validate(body)) {
+      return res.status(400).json({ status: false, message: "Please fix the highlighted fields." });
+    }
+
+    const uploaded = await uploadRequestImage(req, options.folder);
+
+    if (uploaded) {
+      body.imgUrl = uploaded.url;
+      body.imgPublicId = uploaded.publicId;
+      uploadedPublicId = uploaded.publicId;
+    }
+
+    const doc = await Model.findByIdAndUpdate(req.params.id, body, {
+      returnDocument: "after",
+      runValidators: true,
+    });
+
+    if (!doc) {
+      if (uploadedPublicId) await deleteImage(uploadedPublicId);
+      return res.status(404).json({ status: false, message: "Not found" });
+    }
+
+    uploadedPublicId = "";
+    await releaseReplacedImage(before, doc, options.imageField || "imgPublicId");
+
+    res.json({ status: true, data: mapDoc(doc) });
+  } catch (error) {
+    if (uploadedPublicId) await deleteImage(uploadedPublicId);
     fail(res, error, 400);
   }
 };

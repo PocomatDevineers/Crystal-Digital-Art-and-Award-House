@@ -15,6 +15,7 @@ import {
   newsletterApi,
   fetchMe,
   logoutSession,
+  toResourceForm,
 } from "../../utils/api";
 import type { NewsletterSendResult } from "../../utils/api";
 import { useToast } from "../../../components/ui/toast";
@@ -202,15 +203,22 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authed]);
 
-  const createProduct = (data: Omit<AdminProduct, "id">) =>
-    run(() => api.create<AdminProduct>("products", data)).then((created) => {
+  const createProduct = (data: Omit<AdminProduct, "id">) => {
+    const { imageFile, ...rest } = data;
+    return run(() =>
+      api.createForm<AdminProduct>("products", toResourceForm(rest, imageFile))
+    ).then((created) => {
       setProducts((prev) => [created, ...prev]);
       toast.success(`"${created.name}" added to products`);
       return created;
     });
+  };
 
   const updateProduct = async (id: string, data: Omit<AdminProduct, "id">) => {
-    const updated = await run(() => api.update<AdminProduct>("products", id, data));
+    const { imageFile, ...rest } = data;
+    const updated = await run(() =>
+      api.updateForm<AdminProduct>("products", id, toResourceForm(rest, imageFile))
+    );
     setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
     toast.success(`"${updated.name}" updated`);
   };
@@ -265,15 +273,22 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     toast.success(`Category "${name}" deleted`);
   };
 
-  const createGalleryItem = (data: Omit<GalleryItem, "id">) =>
-    run(() => api.create<GalleryItem>("gallery", data)).then((created) => {
+  const createGalleryItem = (data: Omit<GalleryItem, "id">) => {
+    const { imageFile, ...rest } = data;
+    return run(() =>
+      api.createForm<GalleryItem>("gallery", toResourceForm(rest, imageFile))
+    ).then((created) => {
       setGallery((prev) => [created, ...prev]);
       toast.success(`"${created.label}" added to gallery`);
       return created;
     });
+  };
 
   const updateGalleryItem = async (id: string, data: Omit<GalleryItem, "id">) => {
-    const updated = await run(() => api.update<GalleryItem>("gallery", id, data));
+    const { imageFile, ...rest } = data;
+    const updated = await run(() =>
+      api.updateForm<GalleryItem>("gallery", id, toResourceForm(rest, imageFile))
+    );
     setGallery((prev) => prev.map((g) => (g.id === id ? updated : g)));
     toast.success(`"${updated.label}" updated`);
   };

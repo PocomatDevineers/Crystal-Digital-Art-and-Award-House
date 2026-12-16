@@ -24,6 +24,7 @@ function ProductModal({
   onClose: () => void;
 }) {
   const [form, setForm] = useState<Omit<AdminProduct, "id">>(initial ? { ...initial, slug: initial.slug ?? "", sizes: initial.sizes ?? [], customizationFields: initial.customizationFields ?? [] } : emptyProduct());
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [featInput, setFeatInput] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [customInput, setCustomInput] = useState("");
@@ -79,7 +80,7 @@ function ProductModal({
         )}
         <Input label="Short Description *" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} placeholder="Brief product description" required />
         <Textarea label="Full Description" value={form.fullDesc} onChange={(e) => setForm({ ...form, fullDesc: e.target.value })} rows={4} placeholder="Detailed product description..." />
-        <ImageUploadField label="Product Image" folder="products" value={form.imgUrl} onChange={(url, publicId) => setForm({ ...form, imgUrl: url, imgPublicId: publicId ?? "" })} />
+        <ImageUploadField label="Product Image" value={form.imgUrl} onChange={(url, file, publicId) => { setForm((f) => ({ ...f, imgUrl: url, imgPublicId: publicId })); setImageFile(file); }} />
 
         {/* Features */}
         <div>
@@ -242,7 +243,7 @@ function ProductModal({
         <div className="flex justify-end gap-3 pt-2">
           <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">Cancel</button>
           <button
-            onClick={() => { if (form.name && form.desc) onSave(form); }}
+            onClick={() => { if (form.name && form.desc) onSave({ ...form, imageFile }); }}
             className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg"
             style={{ background: "linear-gradient(135deg, #2563EB, #1D4ED8)" }}
           >

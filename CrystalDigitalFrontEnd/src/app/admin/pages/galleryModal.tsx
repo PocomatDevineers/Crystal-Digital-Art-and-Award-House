@@ -25,6 +25,7 @@ function GalleryModal({
       ? { label: initial.label, cat: initial.cat, imgUrl: initial.imgUrl, imgPublicId: initial.imgPublicId, linkedProductId: initial.linkedProductId }
       : { label: "", cat: "", imgUrl: "", imgPublicId: "", linkedProductId: "" }
   );
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   return (
     <Modal title={initial ? "Edit Gallery Item" : "Add Gallery Item"} onClose={onClose}>
@@ -34,7 +35,7 @@ function GalleryModal({
             carry a category of their own (e.g. "Printing"), which is why this
             was a second hardcoded list. */}
         <CategorySelect label="Category" value={form.cat} onChange={(cat) => setForm({ ...form, cat })} />
-        <ImageUploadField label="Gallery Image" folder="gallery" value={form.imgUrl} onChange={(url, publicId) => setForm({ ...form, imgUrl: url, imgPublicId: publicId ?? "" })} />
+        <ImageUploadField label="Gallery Image" value={form.imgUrl} onChange={(url, file, publicId) => { setForm((f) => ({ ...f, imgUrl: url, imgPublicId: publicId })); setImageFile(file); }} />
 
         {/* Product link */}
         <div className="flex flex-col gap-1.5">
@@ -71,7 +72,7 @@ function GalleryModal({
         <div className="flex justify-end gap-3 pt-2">
           <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">Cancel</button>
           <button
-            onClick={() => { if (form.label) onSave(form); }}
+            onClick={() => { if (form.label) onSave({ ...form, imageFile }); }}
             className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg"
             style={{ background: "linear-gradient(135deg, #2563EB, #1D4ED8)" }}
           >

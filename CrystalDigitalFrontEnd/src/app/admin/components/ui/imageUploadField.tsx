@@ -1,69 +1,73 @@
-import { useRef, useState } from "react";
-import { AlertCircle, Image, Loader2, X } from "lucide-react";
-import { authFetch } from "../../utils/api";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { AlertCircle, Image, X } from "lucide-react";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
+const ALLOWED_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+];
 
-// Click-to-upload image field. The browser only ever talks to POST
-// /admin/upload (multipart); the returned Cloudinary URL + publicId are passed
-// up so the DB stores the URL and deletions can destroy the asset.
 export function ImageUploadField({
   label,
   value,
   onChange,
-  folder = "products",
 }: {
   label?: string;
   value: string;
-  onChange: (url: string, publicId?: string) => void;
-  folder?: string;
+  onChange: (url: string, file: File | null, publicId: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const localUrlRef = useRef<string | null>(null);
   const [error, setError] = useState("");
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  useEffect(
+    () => () => {
+      if (localUrlRef.current) URL.revokeObjectURL(localUrlRef.current);
+    },
+    []
+  );
+
+  function releaseLocalUrl() {
+    if (localUrlRef.current) {
+      URL.revokeObjectURL(localUrlRef.current);
+      localUrlRef.current = null;
+    }
+  }
+
+  function handleFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setError("");
 
-    if (file.size > MAX_FILE_SIZE) {
-      setError("Image is larger than the 5MB limit.");
-      if (inputRef.current) inputRef.current.value = "";
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setError("Unsupported file type. Use JPG, PNG, WebP, AVIF or GIF.");
+      e.target.value = "";
       return;
     }
 
-    const body = new FormData();
-    body.append("image", file);
-    body.append("folder", folder);
-
-    setUploading(true);
-
-    try {
-      // authFetch sends the httpOnly access cookie and refreshes once on 401.
-      const res = await authFetch("/upload", {
-        method: "POST",
-        body,
-      });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.status) {
-        throw new Error(data.message || "Upload failed");
-      }
-
-      onChange(data.data.url, data.data.publicId);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Upload failed. Is the backend running?"
-      );
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
+    if (file.size > MAX_FILE_SIZE) {
+      setError("Image is larger than the 5MB limit.");
+      e.target.value = "";
+      return;
     }
+
+    releaseLocalUrl();
+    const preview = URL.createObjectURL(file);
+    localUrlRef.current = preview;
+    onChange(preview, file, "");
+    e.target.value = "";
+  }
+
+  function clearImage(e: React.MouseEvent) {
+    e.stopPropagation();
+    setError("");
+    releaseLocalUrl();
+    onChange("", null, "");
+    if (inputRef.current) inputRef.current.value = "";
   }
 
   return (
@@ -72,44 +76,32 @@ export function ImageUploadField({
       <div
         className="relative border-2 border-dashed rounded-xl overflow-hidden transition-colors"
         style={{ borderColor: value ? "#2563EB" : "#E5E7EB", background: "#F8FAFC" }}
-        onClick={() => !uploading && inputRef.current?.click()}
+        onClick={() => inputRef.current?.click()}
       >
         {value ? (
           <div className="relative h-36 flex items-center justify-center">
             <img src={value} alt="Preview" className="h-full w-full object-contain p-2" />
-            {!uploading && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setError(""); onChange(""); if (inputRef.current) inputRef.current.value = ""; }}
-                className="absolute top-2 right-2 w-6 h-6 rounded-full bg-red-100 flex items-center justify-center hover:bg-red-200 transition-colors"
-              >
-                <X size={12} className="text-red-600" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={clearImage}
+              className="absolute top-2 right-2 w-6 h-6 rounded-full bg-red-100 flex items-center justify-center hover:bg-red-200 transition-colors"
+            >
+              <X size={12} className="text-red-600" />
+            </button>
           </div>
         ) : (
           <div className="h-24 flex flex-col items-center justify-center gap-2 text-gray-400">
-            {uploading ? (
-              <>
-                <Loader2 size={24} className="animate-spin text-blue-500" />
-                <span className="text-xs font-medium text-blue-600">Uploading…</span>
-              </>
-            ) : (
-              <>
-                <Image size={24} />
-                <span className="text-xs font-medium">Click to upload image</span>
-                <span className="text-xs">JPG, PNG, WebP · Max 5MB</span>
-              </>
-            )}
+            <Image size={24} />
+            <span className="text-xs font-medium">Click to choose image</span>
+            <span className="text-xs">JPG, PNG, WebP, AVIF, GIF · Max 5MB</span>
           </div>
         )}
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+          accept={ALLOWED_TYPES.join(",")}
           className="hidden"
           onChange={handleFile}
-          disabled={uploading}
         />
       </div>
       {error && (

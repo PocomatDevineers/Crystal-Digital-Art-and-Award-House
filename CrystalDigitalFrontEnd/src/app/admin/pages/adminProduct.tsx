@@ -18,12 +18,15 @@ function ProductModal({
   initial,
   onSave,
   onClose,
+  saving,
 }: {
   initial?: AdminProduct;
-  onSave: (p: Omit<AdminProduct, "id">) => void;
+  onSave: (p: Omit<AdminProduct, "id">) => Promise<void> | void;
   onClose: () => void;
+  saving: boolean;
 }) {
   const [form, setForm] = useState<Omit<AdminProduct, "id">>(initial ? { ...initial, slug: initial.slug ?? "", sizes: initial.sizes ?? [], customizationFields: initial.customizationFields ?? [] } : emptyProduct());
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [featInput, setFeatInput] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [customInput, setCustomInput] = useState("");
@@ -79,7 +82,7 @@ function ProductModal({
         )}
         <Input label="Short Description *" value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} placeholder="Brief product description" required />
         <Textarea label="Full Description" value={form.fullDesc} onChange={(e) => setForm({ ...form, fullDesc: e.target.value })} rows={4} placeholder="Detailed product description..." />
-        <ImageUploadField label="Product Image" folder="products" value={form.imgUrl} onChange={(url, publicId) => setForm({ ...form, imgUrl: url, imgPublicId: publicId ?? "" })} />
+        <ImageUploadField label="Product Image" value={form.imgUrl} onChange={(url, file, publicId) => { setForm((f) => ({ ...f, imgUrl: url, imgPublicId: publicId })); setImageFile(file); }} />
 
         {/* Features */}
         <div>
@@ -240,13 +243,15 @@ function ProductModal({
         </div>
 
         <div className="flex justify-end gap-3 pt-2">
-          <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">Cancel</button>
+          <button onClick={onClose} disabled={saving} className="px-5 py-2.5 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
           <button
-            onClick={() => { if (form.name && form.desc) onSave(form); }}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg"
+            onClick={() => { if (!saving && form.name && form.desc) void onSave({ ...form, imageFile }); }}
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center gap-2"
             style={{ background: "linear-gradient(135deg, #2563EB, #1D4ED8)" }}
           >
-            {initial ? "Save Changes" : "Add Product"}
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {saving ? (initial ? "Saving..." : "Adding...") : (initial ? "Save Changes" : "Add Product")}
           </button>
         </div>
       </div>
@@ -260,7 +265,9 @@ export function AdminProducts() {
   const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<AdminProduct | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [deleting, setDeleting] = useState<AdminProduct | null>(null);
+  const [saving, setSaving] = useState(false);
   const [catFilter, setCatFilter] = useState("All");
 
   // "Uncategorized" is a real state: deleting a category in the product modal
@@ -281,6 +288,8 @@ export function AdminProducts() {
   );
 
   async function handleSave(data: Omit<AdminProduct, "id">) {
+    if (saving) return;
+    setSaving(true);
     try {
       // A field whose name was added then cleared would fail the schema's
       // `required` on label, so it is dropped here rather than bounced back as
@@ -300,15 +309,20 @@ export function AdminProducts() {
       setShowModal(false);
       setEditing(null);
     } catch {
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleDelete() {
-    if (!deleting) return;
+    if (!deleting || deletingBusy) return;
+    setDeletingBusy(true);
     try {
       await deleteProduct(deleting.id);
       setDeleting(null);
     } catch {
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -409,10 +423,10 @@ export function AdminProducts() {
       </div>
 
       {showModal && (
-        <ProductModal initial={editing ?? undefined} onSave={handleSave} onClose={() => { setShowModal(false); setEditing(null); }} />
+        <ProductModal initial={editing ?? undefined} onSave={handleSave} saving={saving} onClose={() => { if (saving) return; setShowModal(false); setEditing(null); }} />
       )}
       {deleting && (
-        <ConfirmModal message={`Are you sure you want to delete "${deleting.name}"? This cannot be undone.`} onConfirm={handleDelete} onCancel={() => setDeleting(null)} />
+        <ConfirmModal message={`Are you sure you want to delete "${deleting.name}"? This cannot be undone.`} onConfirm={handleDelete} onCancel={() => { if (deletingBusy) return; setDeleting(null); }} busy={deletingBusy} />
       )}
     </div>
   );

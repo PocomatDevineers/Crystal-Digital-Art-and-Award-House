@@ -129,6 +129,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return payload.data as T;
 }
 
+export function toResourceForm(
+  data: object,
+  imageFile?: File | null
+): FormData {
+  const form = new FormData();
+
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "imageFile" || value === undefined || value === null) continue;
+    form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+
+  if (imageFile) form.append("image", imageFile);
+  return form;
+}
+
 // CRUD verbs for the /admin resources. Awaiting DELETE returns undefined by
 // design — the backend answers status without a data payload.
 export const api = {
@@ -140,6 +155,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  createForm: <T>(resource: string, form: FormData) =>
+    request<T>(`/${resource}`, { method: "POST", body: form }),
+  updateForm: <T>(resource: string, id: string, form: FormData) =>
+    request<T>(`/${resource}/${id}`, { method: "PUT", body: form }),
   remove: (resource: string, id: string) =>
     request<void>(`/${resource}/${id}`, { method: "DELETE" }),
   getSettings: <T>() => request<T>("/settings"),

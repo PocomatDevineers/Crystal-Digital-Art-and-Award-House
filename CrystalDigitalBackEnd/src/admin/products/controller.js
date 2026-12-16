@@ -1,10 +1,79 @@
-import { deleteOne, fail, getAll, mapDoc, updateOne } from "../../utils/crud.js";
+import { deleteImage } from "../../claudinery/claudineryService.js";
+import {
+  deleteOne,
+  fail,
+  getAll,
+  mapDoc,
+  readBool,
+  readList,
+  readNumber,
+  readText,
+  safeImageUrl,
+  updateOneWithImage,
+  uploadRequestImage,
+} from "../../utils/crud.js";
 import { ProductModel } from "./model.js";
 import { enqueueProduct } from "../newsletter/queue.js";
 
 const withImages = { withImages: true };
 
 export const getProducts = getAll(ProductModel);
+
+const hasOwn = (body, key) => Object.prototype.hasOwnProperty.call(body, key);
+
+const setField = (body, key, value) => {
+  if (hasOwn(body, key)) body[key] = value;
+};
+
+const parseProductBody = (input, partial = false) => {
+  const source = input || {};
+  const body = {};
+
+  if (partial) {
+    setField(body, "name", readText(source.name));
+    setField(body, "desc", readText(source.desc));
+    setField(body, "fullDesc", readText(source.fullDesc));
+    setField(body, "cat", readText(source.cat));
+    setField(body, "features", readList(source.features).map(readText));
+    setField(body, "price", readText(source.price));
+    setField(body, "allowImageUpload", readBool(source.allowImageUpload));
+    setField(body, "customizationFields", readList(source.customizationFields).map((field) => ({
+      label: readText(field.label),
+      required: readBool(field.required),
+      maxLength: readNumber(field.maxLength, 300),
+    })));
+    setField(body, "tags", readList(source.tags).map(readText));
+    setField(body, "sizes", readList(source.sizes).map(readText));
+    setField(body, "imgUrl", safeImageUrl(source.imgUrl));
+    setField(body, "imgPublicId", readText(source.imgPublicId));
+    return body;
+  }
+
+  return {
+    name: readText(source.name),
+    desc: readText(source.desc),
+    fullDesc: readText(source.fullDesc),
+    cat: readText(source.cat),
+    features: readList(source.features).map(readText),
+    price: readText(source.price),
+    allowImageUpload: readBool(source.allowImageUpload),
+    customizationFields: readList(source.customizationFields).map((field) => ({
+      label: readText(field.label),
+      required: readBool(field.required),
+      maxLength: readNumber(field.maxLength, 300),
+    })),
+    tags: readList(source.tags).map(readText),
+    sizes: readList(source.sizes).map(readText),
+    imgUrl: safeImageUrl(source.imgUrl),
+    imgPublicId: readText(source.imgPublicId),
+  };
+};
+
+const validateProductBody = (body) => {
+  if (hasOwn(body, "name") && !body.name.trim()) return false;
+  if (hasOwn(body, "desc") && !body.desc.trim()) return false;
+  return true;
+};
 
 // The admin form does not ask for a slug any more, so the server derives it from
 // the product name. Kept deliberately naive — it only has to produce a readable,
@@ -38,31 +107,34 @@ const uniqueSlug = async (name) => {
 // with the field map the admin modal renders. New-product announcements are sent
 // separately via Resend Broadcasts, not from this endpoint.
 export const createProduct = async (req, res) => {
+  let uploadedPublicId = "";
+
   try {
-    // req.body is not spread wholesale: `slug` and `id` are server-owned, so a
-    // crafted POST cannot pin a product to somebody else's URL.
+    const body = parseProductBody(req.body);
+
+    if (!validateProductBody(body)) {
+      return res.status(400).json({ status: false, message: "Please fix the highlighted fields." });
+    }
+
+    const uploaded = await uploadRequestImage(req, "products");
+
+    if (uploaded) {
+      body.imgUrl = uploaded.url;
+      body.imgPublicId = uploaded.publicId;
+      uploadedPublicId = uploaded.publicId;
+    }
+
     const doc = await ProductModel.create({
-      name: req.body.name,
-      desc: req.body.desc,
-      fullDesc: req.body.fullDesc,
-      cat: req.body.cat,
-      features: req.body.features,
-      price: req.body.price,
-      allowImageUpload: req.body.allowImageUpload,
-      customizationFields: req.body.customizationFields,
-      tags: req.body.tags,
-      sizes: req.body.sizes,
-      imgUrl: req.body.imgUrl,
-      imgPublicId: req.body.imgPublicId,
-      slug: await uniqueSlug(req.body.name),
+      ...body,
+      slug: await uniqueSlug(body.name),
     });
 
-    // Snapshot into the newsletter queue for the next manual send. Fire-and-forget:
-    // a queue failure must not fail the save.
+    uploadedPublicId = "";
     enqueueProduct(doc);
 
     res.status(201).json({ status: true, data: mapDoc(doc) });
   } catch (error) {
+    if (uploadedPublicId) await deleteImage(uploadedPublicId);
     fail(res, error, 400);
   }
 };
@@ -71,9 +143,10 @@ export const createProduct = async (req, res) => {
 // on an existing product: renaming "Crystal Award" to "Premium Award" must not
 // break a URL that has already been printed on somebody's invoice, and
 // `runValidators` would otherwise reject a body carrying no slug at all.
-export const updateProduct = async (req, res) => {
-  const { slug, id, _id, __v, ...rest } = req.body || {};
-  return updateOne(ProductModel, withImages)({ ...req, body: rest }, res);
-};
+export const updateProduct = updateOneWithImage(ProductModel, {
+  folder: "products",
+  parseBody: (body) => parseProductBody(body, true),
+  validate: validateProductBody,
+});
 
 export const deleteProduct = deleteOne(ProductModel, withImages);

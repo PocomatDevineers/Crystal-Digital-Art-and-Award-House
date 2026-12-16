@@ -25,6 +25,7 @@ export function AdminManagement() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   // The provider's initial fetch does not include accounts (they are only
   // needed on this page), so pull the list once the admin role is known.
@@ -60,17 +61,20 @@ export function AdminManagement() {
   };
 
   async function handleDelete() {
-    if (!deleting) return;
+    if (!deleting || deletingBusy) return;
     // Guard even though the button is hidden for your own row — the server
     // refuses this too, but never fire the request in the first place.
     if (currentUser && deleting.id === currentUser.id) {
       setDeleting(null);
       return;
     }
+    setDeletingBusy(true);
     try {
       await deleteUser(deleting.id);
       setDeleting(null);
     } catch {
+    } finally {
+      setDeletingBusy(false);
     }
   }
 

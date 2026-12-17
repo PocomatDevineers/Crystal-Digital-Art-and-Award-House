@@ -19,15 +19,39 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Marks a custom-product request so staff can spot it at a glance and triage it
-// apart from an ordinary catalogue quote.
-function CustomTag() {
+function quoteKind(q: QuoteRequest) {
+  if (q.isCustom) return "custom";
+  if (q.product) return "product";
+  return "contact";
+}
+
+function TypeTag({ kind }: { kind: "custom" | "product" | "contact" }) {
+  if (kind === "custom") {
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
+        style={{ background: "rgba(212,175,55,0.15)", color: "#8C6D0E", border: "1px solid rgba(212,175,55,0.4)" }}
+      >
+        <Wand2 size={10} /> Custom
+      </span>
+    );
+  }
+  if (kind === "product") {
+    return (
+      <span
+        className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
+        style={{ background: "#EFF6FF", color: "#1D4ED8", border: "1px solid #BFDBFE" }}
+      >
+        Product
+      </span>
+    );
+  }
   return (
     <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
-      style={{ background: "rgba(212,175,55,0.15)", color: "#8C6D0E", border: "1px solid rgba(212,175,55,0.4)" }}
+      className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
+      style={{ background: "#F0FDF4", color: "#166534", border: "1px solid #BBF7D0" }}
     >
-      <Wand2 size={10} /> Custom
+      Contact
     </span>
   );
 }
@@ -38,9 +62,9 @@ export function AdminQuotes() {
   const [viewing, setViewing] = useState<QuoteRequest | null>(null);
   const [deleting, setDeleting] = useState<QuoteRequest | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | QuoteRequest["status"]>("all");
-  // Custom-product requests ride the same quote pipeline but need triaging apart,
-  // so they get their own type filter alongside the status one.
-  const [typeFilter, setTypeFilter] = useState<"all" | "custom" | "standard">("all");
+  // Contact form, product quote, and custom-product requests share the same
+  // pipeline but need different triage, so type is a first-class filter.
+  const [typeFilter, setTypeFilter] = useState<"all" | "contact" | "product" | "custom">("all");
   const [search, setSearch] = useState("");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -50,17 +74,18 @@ export function AdminQuotes() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = quotes.filter((q) =>
-    (statusFilter === "all" || q.status === statusFilter) &&
-    (typeFilter === "all" ||
-      (typeFilter === "custom" ? q.isCustom : !q.isCustom)) &&
-    (q.name.toLowerCase().includes(search.toLowerCase()) || q.product.toLowerCase().includes(search.toLowerCase()) || q.email.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filtered = quotes.filter((q) => {
+    const kind = quoteKind(q);
+    return (statusFilter === "all" || q.status === statusFilter) &&
+      (typeFilter === "all" || kind === typeFilter) &&
+      (q.name.toLowerCase().includes(search.toLowerCase()) || q.product.toLowerCase().includes(search.toLowerCase()) || q.email.toLowerCase().includes(search.toLowerCase()));
+  });
 
   function handleExport() {
     downloadCsv(
       `quotes-${statusFilter}.csv`,
       [
+        "type",
         "name",
         "email",
         "phone",
@@ -78,6 +103,7 @@ export function AdminQuotes() {
         "last_updated_at",
       ],
       filtered.map((q) => [
+        quoteKind(q),
         q.name,
         q.email,
         q.phone,
@@ -177,8 +203,9 @@ export function AdminQuotes() {
         </div>
         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 bg-white">
           <option value="all">All Types</option>
+          <option value="contact">Contact Inquiries</option>
+          <option value="product">Product Quotes</option>
           <option value="custom">Custom Requests</option>
-          <option value="standard">Standard Quotes</option>
         </select>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 bg-white">
           <option value="all">All Status</option>
@@ -195,7 +222,8 @@ export function AdminQuotes() {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
                 <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Customer</th>
-                <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden sm:table-cell">Product</th>
+                <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Type</th>
+                <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden sm:table-cell">Product / Service</th>
                 <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden md:table-cell">Received</th>
                 <th className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
                 <th className="text-right px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Actions</th>
@@ -205,11 +233,11 @@ export function AdminQuotes() {
               {filtered.map((q) => (
                 <tr key={q.id} className="hover:bg-gray-50/50 transition-colors">
                   <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-800 text-sm">{q.name}</span>
-                      {q.isCustom && <CustomTag />}
-                    </div>
+                    <div className="font-semibold text-gray-800 text-sm">{q.name}</div>
                     <div className="text-gray-500 text-xs">{q.email}</div>
+                  </td>
+                  <td className="px-5 py-4">
+                    <TypeTag kind={quoteKind(q)} />
                   </td>
                   <td className="px-5 py-4 hidden sm:table-cell">
                     <span className="text-sm text-gray-700">{q.product || q.service || "—"}</span>
@@ -233,7 +261,7 @@ export function AdminQuotes() {
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={5} className="px-5 py-12 text-center text-gray-400 text-sm">No quote requests found.</td></tr>
+                <tr><td colSpan={6} className="px-5 py-12 text-center text-gray-400 text-sm">No quote requests found.</td></tr>
               )}
             </tbody>
           </table>
@@ -255,7 +283,7 @@ export function AdminQuotes() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-gray-800">{viewing.name}</span>
-                  {viewing.isCustom && <CustomTag />}
+                  <TypeTag kind={quoteKind(viewing)} />
                 </div>
                 <div className="text-sm text-gray-500">{viewing.email} · {viewing.phone}</div>
               </div>

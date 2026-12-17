@@ -10,9 +10,9 @@ import {
   uploadRequestImage,
 } from "../../utils/crud.js";
 import { GalleryModel } from "./model.js";
-import { enqueueGallery } from "../newsletter/queue.js";
+import { enqueueGallery, removeQueuedGallery } from "../newsletter/queue.js";
 
-const withImages = { withImages: true };
+const withImages = { withImages: true, afterDelete: removeQueuedGallery };
 
 export const getGallery = getAll(GalleryModel);
 

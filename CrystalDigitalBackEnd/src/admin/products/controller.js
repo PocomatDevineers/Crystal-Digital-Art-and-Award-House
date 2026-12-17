@@ -13,9 +13,9 @@ import {
   uploadRequestImage,
 } from "../../utils/crud.js";
 import { ProductModel } from "./model.js";
-import { enqueueProduct } from "../newsletter/queue.js";
+import { enqueueProduct, removeQueuedProduct } from "../newsletter/queue.js";
 
-const withImages = { withImages: true };
+const withImages = { withImages: true, afterDelete: removeQueuedProduct };
 
 export const getProducts = getAll(ProductModel);
 

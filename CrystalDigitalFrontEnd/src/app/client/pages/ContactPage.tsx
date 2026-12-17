@@ -7,6 +7,7 @@ import { useSiteData } from "../components/layout/siteDataProvider";
 import { whatsappLink } from "../data/siteDefaults";
 import { applyPageMeta } from "../utils/seo";
 import { useToast } from "../../components/ui/toast";
+import { catLabel } from "../utils/categories";
 
 import { ChevronDown, Clock, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Send } from "lucide-react";
 
@@ -32,24 +33,15 @@ export function ContactPage() {
         "Tell us what you need — awards, trophies, plaques or engraved gifts — and our team will help with design, pricing, engraving and delivery across Nepal.",
     });
   }, []);
-  const { settings } = useSiteData();
+  const { settings, categories } = useSiteData();
   const toast = useToast();
   const [form, setForm] = useState(EMPTY_FORM);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const services_list = [
-    "Crystal Awards",
-    "Corporate Trophies",
-    "Acrylic Awards",
-    "Wooden Plaques",
-    "Medal & Certificate",
-    "Name Plates",
-    "Sign Boards",
-    "Laser Engraving",
-    "Digital Printing",
-    "Customized Gifts",
-  ];
+  const servicesList = categories.length
+    ? categories.map((category) => catLabel(category.name))
+    : [];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -369,7 +361,7 @@ export function ContactPage() {
                     }}
                   >
                     <option value="">Select a service</option>
-                    {services_list.map((s) => (
+                    {servicesList.map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>

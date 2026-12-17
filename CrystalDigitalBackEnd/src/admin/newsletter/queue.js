@@ -32,3 +32,15 @@ export const enqueueGallery = (item) =>
   }).catch((error) => {
     console.error("[newsletter] failed to queue gallery item:", error.message);
   });
+
+const removeQueuedItem = async (kind, refId) => {
+  if (!refId) return;
+  try {
+    await NewsletterQueueModel.deleteMany({ kind, refId: String(refId) });
+  } catch (error) {
+    console.error(`[newsletter] failed to remove queued ${kind}:`, error.message);
+  }
+};
+
+export const removeQueuedProduct = (product) => removeQueuedItem("product", product?._id);
+export const removeQueuedGallery = (item) => removeQueuedItem("gallery", item?._id);

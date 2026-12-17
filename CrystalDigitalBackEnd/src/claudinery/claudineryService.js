@@ -3,6 +3,7 @@
 // newly added CLOUDINARY_* key needs a server restart to take effect — and with
 // none set, isConfigured is false and every operation answers no-ops/503s
 // instead of throwing SDK errors.
+import { randomBytes } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
 
 const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } =
@@ -68,6 +69,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // string or a percent-escape is stripped rather than escaped.
 const SAFE_ID = /[^a-z0-9_-]+/g;
 
+const uniqueSuffix = () => randomBytes(4).toString("hex");
+
 // Uploads one image and returns { url, publicId, width, height, bytes, format }.
 // Throws an error carrying `.status` (503 when unconfigured, 400/502 when
 // Cloudinary refuses) so callers can answer it directly.
@@ -91,10 +94,14 @@ export const uploadImage = async (
   // be guessable by anyone enumerating the folder.
   const explicitId = String(publicId ?? "").toLowerCase().replace(SAFE_ID, "-").replace(/^-+|-+$/g, "");
 
-  const name =
-    explicitId ||
-    (filename || "file").replace(/\.[^/.]+$/, "").toLowerCase().replace(SAFE_ID, "-") ||
+  const baseName =
+    (filename || "file").replace(/\.[^/.]+$/, "").toLowerCase().replace(SAFE_ID, "-").replace(/^-+|-+$/g, "") ||
     "file";
+
+  // Auto-named uploads get a random suffix so two uploads of the same filename
+  // (e.g. the same photo on two products) become distinct assets instead of
+  // collapsing onto one Cloudinary public_id and sharing a single deletable image.
+  const name = explicitId || `${baseName}-${uniqueSuffix()}`;
 
   // Sent as a base64 data URI, NOT as a Buffer and NOT through upload_stream:
   // cloudinary@2.11.0 calls path.basename() on a Buffer argument (throws

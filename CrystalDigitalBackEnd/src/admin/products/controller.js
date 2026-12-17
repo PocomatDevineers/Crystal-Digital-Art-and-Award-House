@@ -21,8 +21,8 @@ export const getProducts = getAll(ProductModel);
 
 const hasOwn = (body, key) => Object.prototype.hasOwnProperty.call(body, key);
 
-const setField = (body, key, value) => {
-  if (hasOwn(body, key)) body[key] = value;
+const setField = (source, body, key, value) => {
+  if (hasOwn(source, key)) body[key] = value;
 };
 
 const parseProductBody = (input, partial = false) => {
@@ -30,22 +30,22 @@ const parseProductBody = (input, partial = false) => {
   const body = {};
 
   if (partial) {
-    setField(body, "name", readText(source.name));
-    setField(body, "desc", readText(source.desc));
-    setField(body, "fullDesc", readText(source.fullDesc));
-    setField(body, "cat", readText(source.cat));
-    setField(body, "features", readList(source.features).map(readText));
-    setField(body, "price", readText(source.price));
-    setField(body, "allowImageUpload", readBool(source.allowImageUpload));
-    setField(body, "customizationFields", readList(source.customizationFields).map((field) => ({
+    setField(source, body, "name", readText(source.name));
+    setField(source, body, "desc", readText(source.desc));
+    setField(source, body, "fullDesc", readText(source.fullDesc));
+    setField(source, body, "cat", readText(source.cat));
+    setField(source, body, "features", readList(source.features).map(readText));
+    setField(source, body, "price", readText(source.price));
+    setField(source, body, "allowImageUpload", readBool(source.allowImageUpload));
+    setField(source, body, "customizationFields", readList(source.customizationFields).map((field) => ({
       label: readText(field.label),
       required: readBool(field.required),
       maxLength: readNumber(field.maxLength, 300),
     })));
-    setField(body, "tags", readList(source.tags).map(readText));
-    setField(body, "sizes", readList(source.sizes).map(readText));
-    setField(body, "imgUrl", safeImageUrl(source.imgUrl));
-    setField(body, "imgPublicId", readText(source.imgPublicId));
+    setField(source, body, "tags", readList(source.tags).map(readText));
+    setField(source, body, "sizes", readList(source.sizes).map(readText));
+    setField(source, body, "imgUrl", safeImageUrl(source.imgUrl));
+    setField(source, body, "imgPublicId", readText(source.imgPublicId));
     return body;
   }
 

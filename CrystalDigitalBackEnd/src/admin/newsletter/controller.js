@@ -61,8 +61,8 @@ export const sendNewsletter = async (req, res) => {
       return res.status(unconfigured ? 503 : 502).json({
         status: false,
         message: unconfigured
-          ? "Newsletter sending is not configured (RESEND_API_KEY / RESEND_SEGMENT_ID)."
-          : "The newsletter could not be sent. Please try again.",
+          ? "Newsletter email is not set up yet."
+          : "Couldn't send the newsletter. Please try again.",
       });
     }
 

@@ -358,18 +358,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const sendNewsletter = () =>
     run(() => newsletterApi.send()).then((result) => {
       if (result.sent) {
-        toast.success(
-          `Newsletter sent to ${activeSubscriberCount} subscriber${activeSubscriberCount === 1 ? "" : "s"}`
-        );
+        toast.success(`Newsletter sent to ${activeSubscriberCount} subscriber${activeSubscriberCount === 1 ? "" : "s"}.`);
       } else if (result.reason === "empty") {
-        toast.info("Nothing new to announce yet — add a product or gallery piece first.");
+        toast.info("No new items to send yet.");
       } else if (result.reason === "cooldown") {
         const next = result.nextAllowedAt ? new Date(result.nextAllowedAt) : null;
-        toast.info(
-          next
-            ? `A newsletter already went out today. You can send another after ${next.toLocaleString()}.`
-            : "A newsletter already went out today. Only one send is allowed every 24 hours."
-        );
+        toast.info(next ? `Next newsletter available after ${next.toLocaleString()}.` : "You can send one newsletter every 24 hours.");
       }
       return result;
     });

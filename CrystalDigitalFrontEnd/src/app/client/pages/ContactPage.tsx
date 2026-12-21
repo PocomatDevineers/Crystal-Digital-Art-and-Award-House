@@ -61,7 +61,7 @@ export function ContactPage() {
       });
 
       setForm(EMPTY_FORM);
-      toast.success("Your message has been sent! We'll contact you soon.");
+      toast.success("Message sent. We'll get back to you soon.");
     } catch (error) {
       if (error instanceof PublicApiError) {
         setFieldErrors(error.fields);
@@ -70,10 +70,8 @@ export function ContactPage() {
         return;
       }
 
-      setSendError(
-        "Failed to send — please try again or reach us on WhatsApp directly."
-      );
-      toast.error("Failed to send your message. Please try again.");
+      setSendError("Couldn't send your message. Please try again or contact us on WhatsApp.");
+      toast.error("Couldn't send your message. Please try again.");
     } finally {
       setSending(false);
     }

@@ -238,7 +238,7 @@ export function AdminSubscribers() {
 
       {deleting && (
         <ConfirmModal
-          message={`Remove "${deleting.email}" from the list entirely? If they are an active subscriber they will stop receiving newsletters.`}
+          message={`Remove "${deleting.email}" from subscribers?`}
           onConfirm={handleDelete}
           onCancel={() => setDeleting(null)}
         />
@@ -262,12 +262,9 @@ export function AdminSubscribers() {
                   Send newsletter?
                 </h3>
                 <p className="text-sm text-gray-600 mt-1 leading-relaxed">
-                  Emails every product and gallery piece added since the last send to{" "}
+                  Send the latest updates to{" "}
                   <span className="font-semibold text-gray-800">{activeSubscriberCount}</span>{" "}
-                  confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"}. The queue is cleared afterward.
-                </p>
-                <p className="text-xs text-gray-400 mt-2">
-                  Only one newsletter can be sent every 24 hours.
+                  confirmed {activeSubscriberCount === 1 ? "subscriber" : "subscribers"}?
                 </p>
               </div>
             </div>

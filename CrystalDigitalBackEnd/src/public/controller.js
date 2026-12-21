@@ -432,13 +432,13 @@ export const createPublicQuote = async (req, res) => {
   const errors = {};
 
   if (!name) {
-    errors.name = "Please tell us your name.";
+    errors.name = "Please enter your name.";
   }
 
   if (!email) {
-    errors.email = "We need an email address to send your quote.";
+    errors.email = "Please enter your email address.";
   } else if (!QUOTE_EMAIL_PATTERN.test(email)) {
-    errors.email = "That email address doesn't look right.";
+    errors.email = "Please enter a valid email address.";
   }
 
   const productSlug = field(req.body.productSlug, 160);
@@ -464,7 +464,7 @@ export const createPublicQuote = async (req, res) => {
     product = await ProductModel.findOne({ slug: productSlug }).lean();
 
     if (!product) {
-      errors.product = "That product is no longer available. Please pick another one.";
+      errors.product = "This product is no longer available.";
     }
   }
 
@@ -476,9 +476,9 @@ export const createPublicQuote = async (req, res) => {
     // invented size is rejected rather than stored.
     if (product.sizes.length > 0) {
       if (!size) {
-        errors.size = "Please choose a size.";
+        errors.size = "Please select a size.";
       } else if (!product.sizes.includes(size)) {
-        errors.size = "Please choose one of the listed sizes.";
+        errors.size = "Please select a valid size.";
       }
     }
 
@@ -588,7 +588,7 @@ export const createPublicSubscriber = async (req, res) => {
     return res.status(400).json({
       status: false,
       message: "Please fix the highlighted fields.",
-      errors: { email: "That email address doesn't look right." },
+      errors: { email: "Please enter a valid email address." },
     });
   }
 

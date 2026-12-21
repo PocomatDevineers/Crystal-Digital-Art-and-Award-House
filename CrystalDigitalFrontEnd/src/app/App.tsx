@@ -25,6 +25,9 @@ const ProductsPage = lazyPage("ProductsPage", () => import("./client/pages/Produ
 const ProductDetailPage = lazyPage("ProductDetailPage", () => import("./client/pages/ProductDetailPage"));
 const SubscribeConfirmPage = lazyPage("SubscribeConfirmPage", () => import("./client/pages/subscribeConfirmPage"));
 const UnsubscribePage = lazyPage("UnsubscribePage", () => import("./client/pages/unsubscribePage"));
+const PrivacyPolicyPage = lazyPage("PrivacyPolicyPage", () => import("./client/pages/PrivacyPolicyPage"));
+const TermsPage = lazyPage("TermsPage", () => import("./client/pages/TermsPage"));
+const NotFoundPage = lazyPage("NotFoundPage", () => import("./client/pages/NotFoundPage"));
 
 const AdminOverview = lazyPage("AdminOverview", () => import("./admin/pages/DashBoard"));
 const AdminProducts = lazyPage("AdminProducts", () => import("./admin/pages/adminProduct"));
@@ -61,6 +64,8 @@ export default function App() {
             path="/products/:productId"
             element={<ProductDetailPage />}
           />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms-and-conditions" element={<TermsPage />} />
           {/* Reached from the links in newsletter emails. Deliberately public
               pages inside the site Layout — the token in the URL is the only
               credential, and a bare JSON response would look broken. */}
@@ -69,6 +74,7 @@ export default function App() {
             element={<SubscribeConfirmPage />}
           />
           <Route path="/unsubscribe" element={<UnsubscribePage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
 
         {/* Admin password reset — reached from the email link, so it must be

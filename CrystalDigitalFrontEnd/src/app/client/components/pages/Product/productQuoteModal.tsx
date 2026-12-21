@@ -75,9 +75,7 @@ export function QuoteModal({
     setFieldErrors({});
 
     if (fileTooBig) {
-      setSendError(
-        "That artwork is over 5MB. Please email it to us instead — your other details have not been sent."
-      );
+      setSendError("This file is over 5MB. Please email it to us instead.");
       setSending(false);
       return;
     }
@@ -157,10 +155,8 @@ export function QuoteModal({
         return;
       }
 
-      setSendError(
-        "Failed to send — please try again or contact us directly on WhatsApp."
-      );
-      toast.error("Failed to send your request. Please try again.");
+      setSendError("Couldn't send your request. Please try again or contact us on WhatsApp.");
+      toast.error("Couldn't send your request. Please try again.");
     } finally {
       setSending(false);
     }

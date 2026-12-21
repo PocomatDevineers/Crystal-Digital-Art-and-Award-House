@@ -44,9 +44,9 @@ export function Footer() {
       setSubState(result.alreadySubscribed ? "already" : "sent");
       setEmail("");
       if (result.alreadySubscribed) {
-        toast.info("You're already subscribed. We'll only email when something new is added.");
+        toast.info("You're already subscribed.");
       } else {
-        toast.success("Almost done — check your inbox and click the link we just sent.");
+        toast.success("Check your inbox to confirm your subscription.");
       }
     } catch (error) {
       // A 400 here is the server's own field message, which is the accurate one
@@ -288,7 +288,21 @@ export function Footer() {
           <p className="text-gray-300 text-xs">
             © 2026 POCOMAT DEVINEERS — All Rights Reserved.
           </p>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link
+              to="/privacy-policy"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              className="text-gray-300 text-xs hover:text-blue-400 transition-colors"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              to="/terms-and-conditions"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              className="text-gray-300 text-xs hover:text-blue-400 transition-colors"
+            >
+              Terms &amp; Conditions
+            </Link>
             <p className="text-gray-300 text-xs">
               {settings.businessName}
             </p>

@@ -1,0 +1,1 @@
+import{r as t}from"./index-CgbiMIOG.js";function f(s=.15){const n=t.useRef(null),[c,i]=t.useState(!1);return t.useEffect(()=>{const r=n.current;if(!r)return;const e=new IntersectionObserver(([o])=>{o.isIntersecting&&(i(!0),e.disconnect())},{threshold:s});return e.observe(r),()=>e.disconnect()},[s]),{ref:n,visible:c}}export{f as u};

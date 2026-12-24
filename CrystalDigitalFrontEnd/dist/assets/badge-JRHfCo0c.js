@@ -1,0 +1,1 @@
+import{j as o,A as r,z as a}from"./index-CgbiMIOG.js";function s({status:e}){return o.jsx("span",{className:"text-xs font-semibold px-2.5 py-1 rounded-full capitalize",style:{color:a[e],background:r[e]},children:e})}export{s as B};

@@ -19,20 +19,23 @@ export const ALL_FILTER = "All";
  */
 export const UNCATEGORIZED_FILTER = "Uncategorized";
 
+/** Normalized lowercase form used for category config checks. */
+export const normalizeCategory = (cat: string) => cat.trim().toLowerCase();
+
 /**
- * The pills to render, in order: All, every category in the admin's order, then
- * Uncategorized — but only when something is actually uncategorized, so the tab
- * doesn't show up on an empty site.
- *
- * A category with no items still gets a pill: the admin arranged that list on
- * purpose, and the page already has an empty state for it.
+ * Lowercase category names whose ?cat= view may keep its own canonical URL.
+ * Empty by default: every new category collapses onto /products automatically,
+ * so creating a category can never introduce duplicate SEO URLs.
  */
-export function categoryFilters(
-  categories: PublicCategory[],
-  uncategorisedCount: number
-): string[] {
-  const filters = [ALL_FILTER, ...categories.map((c) => c.name)];
-  return uncategorisedCount > 0 ? [...filters, UNCATEGORIZED_FILTER] : filters;
+export const INDEXABLE_CATEGORIES = new Set<string>();
+
+/**
+ * The pills to render, in order: All, then every public admin category.
+ * Hidden categories and Uncategorized are excluded by the API/this list, but
+ * direct ?cat= links still filter.
+ */
+export function categoryFilters(categories: PublicCategory[]): string[] {
+  return [ALL_FILTER, ...categories.map((c) => c.name)];
 }
 
 /** Whether an item's `cat` belongs under the given pill. */

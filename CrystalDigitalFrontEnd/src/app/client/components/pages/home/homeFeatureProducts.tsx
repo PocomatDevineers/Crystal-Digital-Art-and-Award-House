@@ -62,7 +62,7 @@ export function FeaturedProducts() {
     };
   }, [activeFilter]);
 
-  const filters = categoryFilters(categories, data?.uncategorizedCount ?? 0);
+  const filters = categoryFilters(categories);
   const shown = data?.items ?? [];
 
   return (

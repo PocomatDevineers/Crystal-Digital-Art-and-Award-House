@@ -30,6 +30,7 @@ export function CategorySelect({
     categories,
     createCategory,
     renameCategory,
+    setCategoryHidden,
     deleteCategory,
     products,
     gallery,
@@ -123,7 +124,7 @@ export function CategorySelect({
         {orphaned && <option value={value}>{value} (not in list)</option>}
         {categories.map((c) => (
           <option key={c.id} value={c.name}>
-            {c.name}
+            {c.name}{c.hidden ? " (hidden)" : ""}
           </option>
         ))}
       </Select>
@@ -165,7 +166,15 @@ export function CategorySelect({
               <span className="text-gray-400 flex-1">
                 Used on {usedBy(selected.name).products} product
                 {usedBy(selected.name).products === 1 ? "" : "s"}
+                {selected.hidden ? " · hidden on site" : ""}
               </span>
+              <button
+                onClick={() => run(() => setCategoryHidden(selected.id, !selected.hidden))}
+                disabled={busy}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+              >
+                {selected.hidden ? "Show" : "Hide"}
+              </button>
               <button
                 onClick={startRename}
                 className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors"

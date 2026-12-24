@@ -21,6 +21,9 @@ const CategorySchema = new mongoose.Schema(
     // countDocuments(), so the order categories were created in is the order
     // the pills render in.
     order: { type: Number, default: 0 },
+    // Hidden from the public storefront without deleting the category or its
+    // products; direct ?cat= links still filter.
+    hidden: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

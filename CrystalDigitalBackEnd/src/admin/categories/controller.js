@@ -1,4 +1,4 @@
-import { fail, isObjectId, mapDoc } from "../../utils/crud.js";
+import { fail, isObjectId, mapDoc, readBool } from "../../utils/crud.js";
 import { CategoryModel } from "./model.js";
 import { ProductModel } from "../products/model.js";
 import { GalleryModel } from "../gallery/model.js";
@@ -86,6 +86,10 @@ export const updateCategory = async (req, res) => {
     }
 
     patch.name = name;
+  }
+
+  if (req.body.hidden !== undefined) {
+    patch.hidden = readBool(req.body.hidden);
   }
 
   if (req.body.order !== undefined) {

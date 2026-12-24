@@ -11,4 +11,6 @@ export interface AdminCategory {
   name: string;
   /** Admin-controlled display order; new categories are appended. */
   order: number;
+  /** Hidden from public filter pills without deleting its products. */
+  hidden?: boolean;
 }

@@ -40,6 +40,7 @@ type AdminContextValue = {
   categories: AdminCategory[];
   createCategory: (name: string) => Promise<AdminCategory>;
   renameCategory: (id: string, name: string) => Promise<void>;
+  setCategoryHidden: (id: string, hidden: boolean) => Promise<void>;
   deleteCategory: (id: string, name: string) => Promise<void>;
   gallery: GalleryItem[];
   createGalleryItem: (data: Omit<GalleryItem, "id">) => Promise<GalleryItem>;
@@ -258,6 +259,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     toast.success(`Category renamed to "${updated.name}"`);
   };
 
+  const setCategoryHidden = async (id: string, hidden: boolean) => {
+    const updated = await run(() =>
+      api.update<AdminCategory>("categories", id, { hidden })
+    );
+    setCategories((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    toast.success(
+      hidden ? `Category "${updated.name}" hidden from the site` : `Category "${updated.name}" shown on the site`
+    );
+  };
+
   // Deleting a category does not delete what used it: the server clears `cat`,
   // which the admin tables and the site both show as "Uncategorized". The name
   // is passed alongside the id because that is what the docs were storing.
@@ -404,6 +415,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         categories,
         createCategory,
         renameCategory,
+        setCategoryHidden,
         deleteCategory,
         gallery,
         createGalleryItem,

@@ -110,7 +110,7 @@ export function GalleryPage() {
 
   // Same shared category list as the home page — the admin manages one list for
   // products and gallery items.
-  const cats = categoryFilters(categories, data?.uncategorizedCount ?? 0);
+  const cats = categoryFilters(categories);
   const items = data?.items ?? [];
 
   const hrefFor = (target: number) => {

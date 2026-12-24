@@ -9,7 +9,9 @@ import { CategoryPills } from "../components/ui/categoryPills";
 import { Pagination } from "../components/ui/pagination";
 import {
   ALL_FILTER,
+  INDEXABLE_CATEGORIES,
   categoryFilters,
+  normalizeCategory,
 } from "../utils/categories";
 import { publicApi } from "../utils/api";
 import type { Paginated } from "../utils/api";
@@ -19,6 +21,7 @@ import { useInView } from "../hooks/useInView";
 import banner from "../../../imports/image-6.webp";
 
 const PAGE_SIZE = 12;
+const CANONICAL_BASE = "https://crystaldigitalart.com.np/products";
 
 const SORTS = [
   { value: "newest", label: "Newest" },
@@ -33,21 +36,27 @@ type SortValue = (typeof SORTS)[number]["value"];
 // in the URL so a view is shareable and survives reload/back. The server does the
 // filtering/sorting/paging — the browser only ever receives the current page.
 export function ProductsPage() {
-  // SEO: per-route title/description replace the index.html defaults on mount.
-  useEffect(() => {
-    applyPageMeta({
-      title: "Products | Crystal Digital — Crystal Awards, Trophies & Gifts",
-      description:
-        "Browse our full range of crystal awards, trophies, plaques, medals and engraved gifts — customisable, made to order at Crystal Digital Art & Award House, Nepal.",
-    });
-  }, []);
-
   const { categories } = useSiteData();
   const [params, setParams] = useSearchParams();
   const { ref, visible } = useInView();
 
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const activeCat = params.get("cat") || ALL_FILTER;
+
+  // SEO: every ?cat= view collapses onto /products unless explicitly allowlisted,
+  // so adding a category in the admin never creates a new canonical URL.
+  useEffect(() => {
+    const canonical = INDEXABLE_CATEGORIES.has(normalizeCategory(activeCat))
+      ? `${CANONICAL_BASE}?cat=${encodeURIComponent(activeCat)}`
+      : CANONICAL_BASE;
+    applyPageMeta({
+      title: "Products | Crystal Digital — Crystal Awards, Trophies & Gifts",
+      description:
+        "Browse our full range of crystal awards, trophies, plaques, medals and engraved gifts — customisable, made to order at Crystal Digital Art & Award House, Nepal.",
+      canonical,
+    });
+  }, [activeCat]);
+
   const sortParam = params.get("sort");
   const sort: SortValue = SORTS.some((s) => s.value === sortParam)
     ? (sortParam as SortValue)
@@ -139,10 +148,7 @@ export function ProductsPage() {
     }
   }, [data, page, updateParams]);
 
-  const filters = categoryFilters(
-    categories,
-    data?.uncategorizedCount ?? 0
-  );
+  const filters = categoryFilters(categories);
 
   const hrefFor = (target: number) => {
     const next = new URLSearchParams(params);

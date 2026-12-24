@@ -66,7 +66,8 @@ export const getPublicCategories = async (_req, res) => {
   try {
     // Same order the admin arranged them in — this list *is* the filter pills on
     // the home and gallery pages, so the ordering is visible copy, not noise.
-    const docs = await CategoryModel.find().sort({ order: 1, name: 1 });
+    // Hidden categories stay in the database and still work via ?cat= links.
+    const docs = await CategoryModel.find({ hidden: { $ne: true } }).sort({ order: 1, name: 1 });
     res.json({
       status: true,
       data: docs.map((doc) => ({ id: String(doc._id), name: doc.name, order: doc.order })),

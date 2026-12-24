@@ -17,6 +17,8 @@ export interface PageMeta {
   noindex?: boolean;
   /** og:type; defaults to "website". Product pages pass "product". */
   type?: string;
+  /** Absolute canonical URL; defaults to the current path without query. */
+  canonical?: string;
 }
 
 const META_NAMES = {
@@ -49,23 +51,29 @@ function upsertTag(attr: "name" | "property", key: string): HTMLElement {
  * title, description, robots, canonical and the Open Graph/Twitter set.
  * Safe to call on every navigation — every tag is updated in place.
  */
-export function applyPageMeta({ title, description, noindex = false, type = "website" }: PageMeta): void {
-  const url = window.location.origin + window.location.pathname;
+export function applyPageMeta({
+  title,
+  description,
+  noindex = false,
+  type = "website",
+  canonical: canonicalUrl,
+}: PageMeta): void {
+  const url = canonicalUrl ?? window.location.origin + window.location.pathname;
 
   document.title = title;
   upsertTag("name", "description").setAttribute("content", description);
   upsertTag("name", "robots").setAttribute("content", noindex ? "noindex, nofollow" : "index, follow");
 
-  // Canonical collapses www/non-www and any leftover query strings onto one
-  // URL, so link equity is not split between duplicates.
-  let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-
-  if (!canonical) {
-    canonical = document.createElement("link");
-    canonical.rel = "canonical";
-    document.head.appendChild(canonical);
-  }
+  // By default the canonical drops query strings so filtered views collapse onto
+  // one URL; pages with indexable filters pass an explicit canonical instead.
+  const links = Array.from(
+    document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]')
+  );
+  const canonical = links[0] ?? document.createElement("link");
+  for (const extra of links.slice(1)) extra.remove();
+  canonical.rel = "canonical";
   canonical.href = url;
+  if (!canonical.parentNode) document.head.appendChild(canonical);
 
   upsertTag("property", "og:title").setAttribute("content", title);
   upsertTag("property", "og:description").setAttribute("content", description);
